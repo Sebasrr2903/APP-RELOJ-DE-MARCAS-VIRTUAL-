@@ -1,6 +1,6 @@
 import { db } from './connection.mjs';
 
-const cutoff = () => new Date(Date.now()-90*86400000).toISOString();
+export const cutoff = () => new Date(Date.now()-90*86400000).toISOString();
 const prune = () => db.run('DELETE FROM audit_log WHERE occurred < ?',cutoff());
 await prune();
 setInterval(()=>prune().catch(error=>console.error('Limpieza de auditoría',error.code)),3600000).unref();

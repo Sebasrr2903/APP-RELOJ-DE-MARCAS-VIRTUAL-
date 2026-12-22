@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -99,4 +99,102 @@ test('IP directa, proxy y alertas de jornada',async () => {
     {...event,action:'Salida',ip:'192.0.2.2'}]);
   assert.ok(exit.alerts.includes('Cambio de IP en jornada'));
   for (const row of [other,first]) assert.ok(row.alerts.includes('IP compartida'));
+});
+
+test('Piloto de campo con cuenta individual, entrada, salida y privacidad',async () => {
+  const supervisor = client(), person = client(), other = client();
+  const account = {name:'Persona Piloto',password:randomUUID()};
+  await supervisor('login',{name:'Ivania',password:'supervisor-test'});
+  await supervisor('team',account,201);
+  await person('login',account);
+  await other('login',{name:'Equipo',password:'personal-test'});
+  assert.deepEqual(await person('marks'),[]);
+  for (const kind of ['Entrada','Salida']) {
+    const mark = {id:randomUUID(),kind,device:'Celular',site:'Prueba de campo',
+      captured:new Date().toISOString(),reason:'Simulación sin cámara',lat:9.93,lon:-84.08,accuracy:20};
+    await person('marks',mark,201);
+    await person('marks',mark,200);
+  }
+  const mine = await person('marks');
+  assert.deepEqual(mine.map(m=>m.kind).sort(),['Entrada','Salida']);
+  assert.ok(mine.every(m=>m.owner===account.name && !m.gpsVerified && m.status==='Pendiente de revisión'));
+  assert.equal((await supervisor('marks')).filter(m=>m.owner===account.name).length,2);
+  assert.ok(!(await other('marks')).some(m=>m.owner===account.name));
+  const events = (await supervisor('audit')).filter(e=>e.actor===account.name && e.mark);
+  assert.equal(events.length,2);
+  assert.ok(events.every(e=>e.ip==='127.0.0.1' && mine.some(m=>m.id===e.mark)));
+});
+
+test('IP original de la marca solo para supervisión, incluso después de una revisión',async () => {
+  const { db } = await import('../models/connection.mjs');
+  const admin = client(), employee = client();
+  await admin('login',{name:'Ivania',password:'supervisor-test'});
+  await employee('login',{name:'Equipo',password:'personal-test'});
+  const id = randomUUID();
+  await employee('marks',{id,kind:'Entrada',captured:new Date().toISOString(),reason:'Prueba'},201);
+  await db.run("UPDATE audit_log SET ip=?,source=? WHERE mark=?",'2001:db8::1','Proxy Render',id);
+  await admin('review',{id,action:'Aclarar',reason:'Prueba'});
+  const visible = async () => (await admin('marks')).filter(m=>m.id===id);
+  const rows = await visible();
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].markIp,'2001:db8::1');
+  assert.equal(rows[0].ipSource,'Proxy Render');
+  const own = (await employee('marks')).find(m=>m.id===id);
+  assert.ok(!('markIp' in own) && !('ipSource' in own));
+  await db.run("UPDATE audit_log SET ip=NULL,source='Origen sin confirmar' WHERE mark=? AND action='Entrada'",id);
+  assert.equal((await visible())[0].markIp,null);
+  await db.run("UPDATE audit_log SET occurred='2000-01-01T00:00:00.000Z' WHERE mark=?",id);
+  assert.equal((await visible())[0].ipSource,null);
+});
+
+test('Horarios individuales, cambios de fecha, conflictos y permisos',async () => {
+  const admin=client(), employee=client();
+  await admin('login',{name:'Ivania',password:'supervisor-test'});
+  const account={name:'Prueba Horarios',password:randomUUID()};
+  await admin('team',account,201);
+  await employee('login',account);
+  const shift={owner:account.name,day:'2032-02-29',start:'08:00',end:'17:00'};
+  await employee('schedules',shift,404);
+  await admin('schedules',{...shift,day:'2031-02-29'},400);
+  await admin('schedules',shift);
+  await admin('schedules',shift,409);
+  assert.deepEqual(await employee('schedules'),[shift]);
+  const change={...shift,day:'2032-03-02',start:'09:00',originalDay:shift.day,
+    originalStart:shift.start,originalEnd:shift.end};
+  const other={...shift,day:'2032-03-03'};
+  await admin('schedules',other);
+  await admin('schedules',{...change,day:other.day},409);
+  await admin('schedules',change);
+  await admin('schedules',change,409);
+  const current=await employee('schedules');
+  assert.deepEqual(current,[{...shift,day:change.day,start:'09:00'},other]);
+  await employee('schedules/delete',other,404);
+  await admin('schedules/delete',current[0]);
+  await admin('schedules/delete',other);
+  assert.deepEqual(await employee('schedules'),[]);
+  assert.ok((await admin('audit')).some(e=>e.action==='Jornada eliminada' && e.target===account.name));
+});
+
+test('Rotaciones por persona, excepción diaria y restauración',async () => {
+  const admin=client(), employee=client();
+  await admin('login',{name:'Ivania',password:'supervisor-test'});
+  const account={name:'Rotaciones',password:randomUUID()};
+  await admin('team',account,201);
+  await employee('login',account);
+  const rule={owner:account.name,anchor:'2020-01-04',weekdays:[1,2,3,4,5],
+    start:'08:00',end:'17:00',weekendStart:'08:00',weekendEnd:'12:00',
+    times:[{weekday:1,start:'07:30',end:null}]};
+  await admin('recurring',rule);
+  const monday=(await employee('schedules')).find(r=>new Date(r.day).getUTCDay()===1);
+  assert.equal(monday.start,'07:30');
+  await admin('recurring',{...rule,end:'16:30'});
+  const override={owner:rule.owner,day:monday.day,start:'10:00',end:'13:00'};
+  await admin('schedules',override);
+  assert.deepEqual((await employee('schedules')).filter(r=>r.day===monday.day),[override]);
+  await admin('schedules/delete',override);
+  assert.equal((await employee('schedules')).find(r=>r.day===monday.day).end,'16:30');
+  await employee('recurring/delete',rule,404);
+  await admin('recurring/delete',rule);
+  assert.deepEqual(await employee('schedules'),[]);
+  assert.ok(!(await admin('recurring')).some(r=>r.owner===rule.owner));
 });

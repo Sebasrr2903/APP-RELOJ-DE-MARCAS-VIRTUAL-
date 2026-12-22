@@ -172,3 +172,25 @@ input,select,textarea{accent-color:var(--ink);min-width:0}
   .login-card .as-brand{padding:22px 32% 22px 7%}
   .login-body h1{font-size:28px}
 }
+
+.shifts{margin-bottom:18px}
+.shifts p,.shift-dialog p{color:var(--muted);line-height:1.5}
+.shift-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:16px 0;gap:12px;border-top:1px solid var(--line)}
+.shift-row p{margin:5px 0 0}
+.shifts summary{cursor:pointer;font-weight:700;padding:16px 0}
+.shifts .remove,.shift-dialog [role=alert]{color:#ad152a}
+.shift-dialog{width:min(560px,95vw);max-height:92dvh;padding:24px;border:0;border-radius:16px;color:var(--ink)}
+.shift-dialog::backdrop{background:#082e5c88}
+.shift-dialog form,.shift-dialog fieldset{display:grid;gap:14px;min-width:0}
+.shift-dialog fieldset{border:1px solid var(--line);border-radius:10px}
+.shift-dialog .weekday{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;align-items:center}
+.shift-dialog .field{min-width:0}
+.shift-dialog .row .field{flex-basis:145px}
+.shift-dialog input{max-width:100%}
+.shift-dialog .weekday .field{font-size:12px}
+.shift-dialog .weekday input[type=time]{padding:7px 2px}
+@media(max-width:520px){
+  .shift-dialog{padding:15px}
+  .shift-dialog .weekday{grid-template-columns:1fr 1fr}
+  .shift-dialog .weekday>label:first-child{grid-column:1/-1}
+}

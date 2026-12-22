@@ -1,4 +1,4 @@
-import { record } from './audit.mjs';
+import { record, cutoff } from './audit.mjs';
 import { db } from './connection.mjs';
 import { fail } from './errors.mjs';
 
@@ -7,7 +7,10 @@ const now = () => new Date().toISOString();
 export async function listMarks(user) {
   const supervisor = user.role === 'supervision';
   const marks = supervisor
-    ? await db.all('SELECT * FROM marks ORDER BY received DESC')
+    ? await db.all(`SELECT m.*, a.ip AS "markIp", a.source AS "ipSource"
+        FROM marks m LEFT JOIN audit_log a
+          ON a.mark=m.id AND a.action=m.kind AND a.actor=m.owner AND a.occurred>=?
+        ORDER BY m.received DESC`,cutoff())
     : await db.all('SELECT * FROM marks WHERE owner=? ORDER BY received DESC',user.name);
   return Promise.all(marks.map(async mark => ({...mark,gpsVerified:false,
     events:await db.all('SELECT actor,date,action,reason FROM events WHERE mark=? ORDER BY id',mark.id)})));

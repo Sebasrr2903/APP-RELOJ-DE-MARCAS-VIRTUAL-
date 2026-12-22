@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check views/app.js && node --check views/audit.js && node --test",
+    "check": "node --check server.mjs && node --check views/schedules.js && node --check views/app.js && node --check views/audit.js && node --test",
     "test": "node --test"
   },
   "dependencies": {

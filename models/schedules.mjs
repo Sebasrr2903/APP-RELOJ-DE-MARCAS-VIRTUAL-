@@ -84,8 +84,39 @@ export async function saveSchedule(data,user,info) {
     throw fail(400,'Seleccioná una persona, fecha y horas distintas.');
   }
   await db.transaction(async tx => {
-    await tx.run(`INSERT INTO schedules VALUES (?,?,?,?) ON CONFLICT(owner,day)
-      DO UPDATE SET start=excluded.start,"end"=excluded."end"`,owner,date,data.start,data.end);
+    if (data.originalDay !== undefined) {
+      if (!calendarDay(data.originalDay)) throw fail(400,'Fecha original inválida.');
+      const changed = await tx.run(`UPDATE schedules SET day=?,start=?,"end"=?
+        WHERE owner=? AND day=? AND start=? AND "end"=?`,
+        date,data.start,data.end,owner,data.originalDay,data.originalStart,data.originalEnd);
+      if (!changed.changes) throw fail(409,'El horario cambió. Actualizá la lista antes de editar.');
+    } else {
+      const inserted = await tx.run(`INSERT INTO schedules (owner,day,start,"end") VALUES (?,?,?,?)
+        ON CONFLICT(owner,day) DO NOTHING`,owner,date,data.start,data.end);
+      if (!inserted.changes) throw fail(409,'Ya existe una jornada para esa fecha. Usá Editar.');
+    }
     await record(info,user.name,'Horario diario',{target:owner},tx);
+  }).catch(error => {
+    if (error.code==='23505' || [1555,2067].includes(error.errcode)) {
+      throw fail(409,'Ya existe una jornada en la nueva fecha.');
+    }
+    throw error;
+  });
+}
+
+export async function removeSchedule(data,user,info,isRule) {
+  const owner = await resolveOwner(data.owner);
+  if (!owner || (!isRule && !calendarDay(data.day))) throw fail(400,'Revisá la persona y la fecha.');
+  await db.transaction(async tx => {
+    let result;
+    if (isRule) {
+      result = await tx.run('DELETE FROM recurring WHERE owner=? AND anchor=?',owner,data.anchor);
+      if (result.changes) await tx.run('DELETE FROM recurring_times WHERE owner=?',owner);
+    } else {
+      result = await tx.run('DELETE FROM schedules WHERE owner=? AND day=? AND start=? AND "end"=?',
+        owner,data.day,data.start,data.end);
+    }
+    if (!result.changes) throw fail(409,'El horario cambió o ya fue eliminado. Actualizá la lista.');
+    await record(info,user.name,isRule ? 'Rotación eliminada' : 'Jornada eliminada',{target:owner},tx);
   });
 }

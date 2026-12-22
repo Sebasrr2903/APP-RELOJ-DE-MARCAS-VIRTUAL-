@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { fail } from '../models/errors.mjs';
 import { authenticate, listTeam, createUser } from '../models/users.mjs';
-import { listSchedules, listRecurring, saveSchedule, saveRecurring } from '../models/schedules.mjs';
+import { listSchedules, listRecurring, saveSchedule, saveRecurring, removeSchedule } from '../models/schedules.mjs';
 import { listMarks, createMark, reviewMark } from '../models/marks.mjs';
 
 import { requestInfo, auditHistory } from './auditController.mjs';
@@ -66,6 +66,10 @@ export async function handleApi(req,res,path,json) {
       case 'GET /api/recurring': return json(200,await listRecurring());
       case 'POST /api/recurring':
         await saveRecurring(await body(req),user,info);
+        return json(200,{});
+      case 'POST /api/schedules/delete':
+      case 'POST /api/recurring/delete':
+        await removeSchedule(await body(req),user,info,path === '/api/recurring/delete');
         return json(200,{});
       case 'POST /api/schedules':
         await saveSchedule(await body(req),user,info);
