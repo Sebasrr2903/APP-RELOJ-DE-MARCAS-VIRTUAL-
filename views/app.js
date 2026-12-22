@@ -32,7 +32,7 @@ async function enter(account) {
   $('crumb').textContent = supervisor ? 'Resumen' : 'Mi jornada';
   $('loginScreen').hidden = true; $('app').hidden = false;
   $('profileName').textContent = account.name; $('profileAvatar').textContent = initials(account.name);
-  $('profileRole').textContent = account.role === 'admin' ? 'Administrador' : supervisor ? 'Supervisora' : 'Personal';
+  $('profileRole').textContent = roleLabels[account.role];
   if (!supervisor) { $('supervisorViews').hidden = true; $('personalView').hidden = false; await refresh(); renderPersonal(); }
   else { $('supervisorViews').hidden = false; $('personalView').hidden = true; await refresh(); }
 }
@@ -43,8 +43,8 @@ function setView(next) { view = next; document.querySelectorAll('#nav button').f
 
 async function refresh() {
   const supervision = canSupervise(user);
-  const result = await Promise.all([api('marks'),api('schedules'),supervision ? api('team') : [],supervision ? api('recurring') : []]);
-  marks=result[0]; schedules=result[1]; team=result[2]; recurring=result[3];
+  const result = await Promise.all([api('marks'),api('schedules'),supervision ? api('team') : [],supervision ? api('recurring') : [],user.role==='admin' ? api('accounts') : []]);
+  marks=result[0]; schedules=result[1]; team=result[2]; recurring=result[3]; accounts=result[4];
   if (supervision) renderSupervisor();
   else renderPersonal();
 }
@@ -67,14 +67,49 @@ function stats() {
 }
 function renderDashboard() {
   setHTML('dashboardView',pageHead('Resumen de asistencia','Personal de America Service asignado a Claro.','<button class="primary" data-view-action="team">＋ Agregar personal</button>')+stats()+`<div class="notice"><span>🛡</span><div><strong>Revisión manual</strong><p>La ubicación del navegador es una referencia. Revisá la evidencia de cada entrada y salida antes de aprobar, pedir aclaración o rechazar.</p></div></div><section class="panel"><div class="panel-head"><h2>Marcas del equipo <span class="pill blue">${marks.length} registros</span></h2><button class="secondary" id="dashboardRefresh">↻ Actualizar</button></div><div class="panel-body"><div class="toolbar"><input id="dashSearch" placeholder="⌕ Buscar lugar o cliente..."/><select id="dashStatus"><option value="">Todos los estados</option><option>Pendiente de revisión</option><option>Requiere aclaración</option><option>Aprobada</option><option>Rechazada</option></select></div></div><div id="dashMarks">${renderMarkList(marks)}</div></section>`);
-  $('dashboardRefresh').onclick=()=>execute(refresh); $('dashSearch').oninput=filterDashboard; $('dashStatus').onchange=filterDashboard; document.querySelector('[data-view-action]')?.addEventListener('click',()=>setView('team')); bindMarkActions();
+  $('dashboardRefresh').onclick=()=>execute(refresh); $('dashSearch').oninput=filterDashboard; $('dashStatus').onchange=filterDashboard; document.querySelector('[data-view-action]')?.addEventListener('click',()=>{setView('team');showUserForm();}); bindMarkActions();
 }
 function filterDashboard(){const search=$('dashSearch').value.toLocaleLowerCase();const status=$('dashStatus').value;setHTML('dashMarks',renderMarkList(marks.filter(mark=>(!search||`${mark.owner} ${mark.site}`.toLocaleLowerCase().includes(search))&&(!status||mark.status===status))));bindMarkActions();}
+const roleLabels = {personal:'Empleado',supervision:'Supervisor',admin:'Administrador'};
+let accounts = [];
+
 function renderTeam() {
-  const rows=team.map(name=>{const ownerMarks=marks.filter(mark=>mark.owner===name);const ownerSchedule=schedules.find(schedule=>schedule.owner===name && schedule.day>=day(Date.now()));return `<tr><td><div class="person"><span class="avatar">${initials(name)}</span><div>${esc(name)}<small>${name==='Equipo'?'Cuenta de demostración':'Personal ficticio del piloto'}</small></div></div></td><td>Equipo de campo</td><td>${ownerSchedule?esc(ownerSchedule.start)+' – '+esc(ownerSchedule.end):'Sin jornada próxima'}<small class="muted"> ${ownerSchedule?formatShiftDate(ownerSchedule.day):''}</small></td><td><span class="pill">● Activo</span></td><td><button class="secondary" data-schedule-owner="${esc(name)}">▣ Editar horario</button></td></tr>`}).join('');
-  setHTML('teamView',pageHead('Personal y jornadas','Tu equipo, sus horarios y el estado de cada jornada.','<button class="primary" id="addPerson">＋ Agregar personal</button>')+`<div class="notice"><span>🛡</span><div><strong>Personal ficticio del piloto</strong><p>Las cuentas individuales se habilitan cuando confirmés y conectés el proyecto existente. No se crea ningún acceso real desde esta demostración.</p></div></div><section class="panel"><div class="panel-head"><h2>♧ Mi equipo <span class="pill blue">${team.length}</span></h2><input id="teamSearch" placeholder="⌕ Buscar personal..."/></div><div class="panel-body" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>Persona</th><th>Equipo</th><th>Horario habitual</th><th>Estado</th><th></th></tr></thead><tbody id="teamRows">${rows||'<tr><td colspan="5">'+empty()+'</td></tr>'}</tbody></table></div></section>`);
-  $('addPerson').onclick=()=>showUserForm(); $('teamSearch').oninput=()=>{const query=$('teamSearch').value.toLocaleLowerCase();document.querySelectorAll('#teamRows tr').forEach(row=>row.hidden=!row.textContent.toLocaleLowerCase().includes(query));}; document.querySelectorAll('[data-schedule-owner]').forEach(button=>button.onclick=()=>{scheduleOwner=button.dataset.scheduleOwner;setView('schedule');});
+  const admin = user.role==='admin';
+  const people = admin ? accounts : team.map(name=>({name,role:'personal'}));
+  const today = day(Date.now());
+  const rows = people.map(({name,role})=>{
+    const employee = role==='personal';
+    const next = employee && schedules.find(s=>s.owner===name && s.day>=today);
+    const hours = next ? shiftHours(next)+'<small> '+formatShiftDate(next.day)+'</small>'
+      : employee ? 'Sin jornada próxima' : '—';
+    return `<tr>
+      <td><div class="person"><span class="avatar">${esc(initials(name))}</span>${esc(name)}</div></td>
+      <td><span class="pill ${employee?'':'blue'}">${roleLabels[role]}</span></td>
+      <td>${hours}</td>
+      <td>${employee?`<button class="secondary" data-schedule-owner="${esc(name)}">Editar horario</button>`:''}</td>
+    </tr>`;
+  }).join('');
+  const add = '<button class="primary" id="addPerson">＋ '+(admin?'Crear usuario':'Agregar empleado')+'</button>';
+  setHTML('teamView',pageHead('Personal y jornadas',admin?'Cuentas, roles y horarios del equipo.':'Empleados y próximas jornadas.',add)+`
+    <section class="panel">
+      <div class="panel-head row"><h2>Mi equipo <span class="pill blue">${people.length}</span></h2>
+        <input id="teamSearch" aria-label="Buscar por nombre o rol" placeholder="Buscar por nombre o rol">
+      </div>
+      <div style="overflow:auto"><table class="table">
+        <thead><tr><th>Usuario</th><th>Rol</th><th>Próxima jornada</th><th>Acciones</th></tr></thead>
+        <tbody id="teamRows">${rows}</tbody></table></div>
+    </section>`);
+  $('addPerson').onclick=showUserForm;
+  $('teamSearch').oninput=()=>{
+    const query=$('teamSearch').value.toLocaleLowerCase();
+    document.querySelectorAll('#teamRows tr').forEach(row=>row.hidden=!row.textContent.toLocaleLowerCase().includes(query));
+  };
+  document.querySelectorAll('[data-schedule-owner]').forEach(button=>button.onclick=()=>{
+    scheduleOwner=button.dataset.scheduleOwner;
+    setView('schedule');
+  });
 }
+
 
 function renderClarifications(){const list=marks.filter(mark=>mark.status==='Requiere aclaración');setHTML('clarificationsView',pageHead('Aclaraciones','Solicitudes pendientes y respuestas del personal.')+`<section class="panel"><div class="panel-head"><h2>Solicitudes abiertas <span class="pill pending">${list.length}</span></h2></div><div>${list.length?renderMarkList(list):empty('No hay aclaraciones pendientes.')}</div></section>`);bindMarkActions();}
 function renderMarkList(list){return list.length?list.map(renderMark).join(''):empty('No hay marcas para mostrar.');}
@@ -121,6 +156,52 @@ function renderPersonal(){setHTML('personalView',pageHead('Mi jornada','Marcá t
 function stopCamera(){stream?.getTracks().forEach(track=>track.stop());stream=undefined;const preview=$('preview');if(preview){preview.srcObject=null;preview.hidden=true}$('photo')?.setAttribute('hidden','');}
 function bindCapture(){const capture=$('capture');$('camera').onclick=()=>execute(async()=>{if(!navigator.mediaDevices)throw new Error('La cámara requiere localhost o HTTPS.');stopCamera();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});$('preview').srcObject=stream;$('preview').hidden=false;$('photo').hidden=false;});$('photo').onclick=()=>{const video=$('preview');if(!video.videoWidth)return notice('Esperá a que aparezca la imagen de la cámara.');const canvas=document.createElement('canvas');canvas.width=Math.min(640,video.videoWidth);canvas.height=Math.round(video.videoHeight*canvas.width/video.videoWidth);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);selfie=canvas.toDataURL('image/jpeg',.82);$('selfie').src=selfie;$('selfie').hidden=false;stopCamera();notice('Selfie capturada.');};capture.onsubmit=event=>{event.preventDefault();execute(async()=>{const send=$('send');send.disabled=true;try{if(!queued){const data=Object.fromEntries(new FormData(capture));if(!selfie&&!data.reason.trim())throw new Error('Tomá una selfie o explicá la incidencia.');let coordinates={};try{coordinates=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(({coords})=>resolve({lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy}),reject,{enableHighAccuracy:true,timeout:12000,maximumAge:0}));}catch{}queued={id:crypto.randomUUID(),kind:data.kind,site:data.site,reason:data.reason.trim()||(!coordinates.lat?'El navegador no pudo obtener la ubicación.':''),photo:selfie,captured:data.reported&&data.reason.trim()?data.reported+'-06:00':new Date().toISOString(),device:/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?'Celular':'Laptop',...coordinates};}await api('marks',queued);queued=selfie=undefined;capture.reset();stopCamera();notice('Marca recibida y pendiente de revisión.');await refresh();}finally{send.disabled=false;}});};}
 
-function showUserForm(){const modal=document.createElement('div');modal.className='modal';modal.innerHTML=`<div class="modal-card"><button class="close">×</button><h2>Agregar personal</h2><p class="muted">Esta cuenta tendrá acceso únicamente a sus propias marcas y horarios.</p><form id="newUser"><label class="field">Nombre<input name="name" required maxlength="80"></label><label class="field">Contraseña inicial<input name="password" type="password" required minlength="10" maxlength="128"></label><button class="primary">Crear usuario</button></form></div>`;document.body.append(modal);modal.querySelector('.close').onclick=()=>modal.remove();modal.querySelector('form').onsubmit=event=>{event.preventDefault();execute(async()=>{await api('team',Object.fromEntries(new FormData(event.target)));modal.remove();notice('Cuenta de personal creada.');await refresh();});};}
+function showUserForm() {
+  const admin=user.role==='admin';
+  const dialog=document.createElement('dialog');
+  dialog.className='shift-dialog';
+  dialog.setAttribute('aria-labelledby','newUserTitle');
+  dialog.innerHTML=`<button class="close" aria-label="Cerrar">×</button>
+    <h2 id="newUserTitle">${admin?'Crear usuario':'Agregar empleado'}</h2>
+    <form id="newUser">
+      <label class="field">Nombre de usuario<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label>
+      ${admin?`<label class="field">Rol<select name="role">
+        <option value="personal">Empleado</option><option value="supervision">Supervisor</option>
+      </select></label>`:''}
+      <p id="roleHelp"></p>
+      <label class="field">Contraseña inicial<input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="128" placeholder="Mínimo 10 caracteres"></label>
+      <div role="alert"></div>
+      <button class="primary" type="submit">Crear usuario</button>
+    </form>`;
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector('.close').onclick=()=>dialog.close();
+  const form=dialog.querySelector('form');
+  const help=()=>{
+    $('roleHelp').textContent=form.elements.role?.value==='supervision'
+      ? 'Podrá consultar marcas, fotos, ubicaciones, IP y auditoría de todo el equipo, tomar decisiones sobre marcas, asignar horarios y crear empleados.'
+      : 'Podrá registrar entradas y salidas, ver sus horarios y marcas y responder solicitudes de aclaración.';
+  };
+  if (admin) form.elements.role.onchange=help;
+  help();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const data=Object.fromEntries(new FormData(form));
+    const submit=form.querySelector('[type=submit]');
+    submit.disabled=true;
+    let created;
+    try {
+      created=await api(admin?'accounts':'team',data);
+    } catch(error) {
+      form.querySelector('[role=alert]').textContent=error.message;
+      submit.disabled=false;
+      return;
+    }
+    dialog.close();
+    notice('Cuenta creada para '+created.name+' · '+roleLabels[created.role]);
+    await execute(refresh);
+  };
+  dialog.showModal();
+}
 
 api('me').then(enter).catch(()=>{});

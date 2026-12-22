@@ -38,8 +38,10 @@ Se muestran 90 días en hora de Costa Rica. El servidor elimina eventos vencidos
 
 ## Administración
 
-Admin puede revisar marcas y consultar la auditoría, gestionar horarios y dar de alta personal, con los mismos permisos operativos que Ivania y un historial de acciones separado. No se asignan privilegios mediante el formulario de personal.
+Admin puede revisar marcas y consultar la auditoría, gestionar horarios y dar de alta personal, con un historial de acciones separado. Solo Admin puede crear supervisores desde Personal y jornadas → Crear usuario. El rol predeterminado es Empleado. Los supervisores pueden dar de alta empleados, sin conceder privilegios a otros usuarios.
 
 En el servidor, la cuenta se activa mediante MARCACION_ADMIN. Configurá un secreto independiente de 12 a 128 caracteres. Si no está definido, las otras cuentas siguen funcionando. Si ya existe un empleado llamado Admin, permanece como personal y se deshabilita la cuenta administrativa para evitar una colisión.
 
 El archivo render.yaml solicita a Render generar el secreto mediante generateValue cuando se sincroniza el Blueprint. Para servicios configurados manualmente, agregá MARCACION_ADMIN en Environment y volvé a desplegar. No copies el secreto en el repositorio.
+
+Para habilitar nuevas cuentas de supervisión en PostgreSQL, ejecutá migracion-roles.sql con el propietario de la tabla staff. Las cuentas de personal existentes conservan su acceso de empleado. SQLite se actualiza al iniciar.

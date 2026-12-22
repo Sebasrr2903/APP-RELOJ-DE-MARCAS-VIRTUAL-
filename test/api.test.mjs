@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -230,4 +230,56 @@ test('Ivania y Admin aprueban de forma independiente sin certificar GPS ni permi
     assert.match(mark.events[0].reason,/manual sin GPS/);
     assert.ok(audit.some(e=>e.mark===id && e.actor===actor && e.action==='Aprobar'));
   }
+});
+
+test('Admin asigna roles sin habilitar escalamiento ni exponer credenciales',async()=>{
+  const admin=client(), supervisor=client(), employee=client();
+  const boss={name:'Supervisor Norte',password:randomUUID(),role:'supervision'};
+  const worker={name:'Empleado Norte',password:randomUUID(),role:'personal'};
+  await admin('login',{name:'Admin',password:process.env.MARCACION_ADMIN});
+  await admin('accounts',{...worker,role:'admin'},400);
+  for(const account of [boss,worker]){
+    assert.deepEqual(await admin('accounts',account,201),{name:account.name,role:account.role});
+  }
+  await admin('accounts',boss,409);
+  const accounts=await admin('accounts');
+  assert.ok(accounts.every(row=>Object.keys(row).sort().join(',')==='name,role'));
+  assert.ok(accounts.some(a=>a.name===boss.name&&a.role==='supervision'));
+  assert.equal((await supervisor('login',{...boss,role:'admin'})).role,'supervision');
+  assert.equal((await employee('login',{...worker,role:'supervision'})).role,'personal');
+  await supervisor('accounts',undefined,403);
+  await supervisor('accounts',{...boss,name:'Supervisor Sur'},403);
+  await supervisor('team',{...boss,name:'Supervisor Sur'},403);
+  await supervisor('team',{...worker,name:'Empleado Sur'},201);
+  await employee('accounts',undefined,403);
+  await employee('accounts',{...worker,name:'Empleado Centro'},403);
+  await employee('team',{...boss,name:'Supervisor Sur'},404);
+  const staff=await supervisor('team');
+  assert.ok(staff.includes(worker.name)&&!staff.includes(boss.name));
+  await supervisor('schedules',{owner:boss.name,day:'2030-01-01',start:'08:00',end:'17:00'},400);
+  const id=randomUUID();
+  await employee('marks',{id,kind:'Entrada',reason:'Prueba',captured:new Date().toISOString()},201);
+  await supervisor('review',{id,action:'Aprobar'});
+  assert.equal((await employee('marks'))[0].status,'Aprobada');
+  assert.ok((await admin('audit')).some(e=>e.action==='Alta de supervisor'&&e.target===boss.name&&e.actor==='Admin'));
+});
+
+test('Compatibilidad antes de la migración de roles de PostgreSQL',async t=>{
+  const {db}=await import('../models/connection.mjs');
+  const originalGet=db.get;
+  const previous=process.env.DATABASE_URL;
+  t.after(()=>{process.env.DATABASE_URL=previous;});
+  // La conexión ya es SQLite en memoria. Simulamos solo la consulta al catálogo.
+  process.env.DATABASE_URL='simulado';
+  t.mock.method(db,'get',(sql,...params)=>sql.includes('pg_catalog.pg_attribute')
+    ? undefined : originalGet(sql,...params));
+  const admin=client(), worker=client();
+  await admin('login',{name:'Admin',password:process.env.MARCACION_ADMIN});
+  const account={name:'Prueba previa',password:randomUUID()};
+  await admin('accounts',{...account,role:'supervision'},409);
+  await admin('accounts',{...account,role:'personal'},201);
+  assert.equal((await worker('login',account)).role,'personal');
+  assert.ok((await admin('team')).includes(account.name));
+  assert.ok((await admin('accounts')).some(a=>a.name===account.name && a.role==='personal'));
+  await admin('schedules',{owner:account.name,day:'2030-01-02',start:'09:00',end:'17:00'});
 });

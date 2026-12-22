@@ -35,7 +35,7 @@ export async function authenticate(data) {
   const password = String(data.password ?? '');
   const builtIn = users.find(item => item.name.toLowerCase() === name.toLowerCase());
   const staff = await db.get('SELECT * FROM staff WHERE lower(name)=lower(?)',name);
-  const account = builtIn ?? (staff && {name:staff.name,role:'personal'});
+  const account = builtIn ?? (staff && {name:staff.name,role:staff.role==='supervision'?'supervision':'personal'});
   if (password.length > 128 || !account || !(builtIn
     ? same(password,builtIn.password)
     : same(scryptSync(password,staff.salt,64).toString('hex'),staff.hash))) {
@@ -44,16 +44,42 @@ export async function authenticate(data) {
   return { name: account.name, role: account.role };
 }
 
+// Render puede desplegar el código antes de que se aplique migracion-roles.sql.
+async function hasStaffRoles() {
+  if (!process.env.DATABASE_URL) return true;
+  return Boolean(await db.get(`SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid='marcacion_campo.staff'::regclass AND attname='role' AND NOT attisdropped`));
+}
+
 export async function listTeam() {
-  return [users[0].name,...(await db.all('SELECT name FROM staff ORDER BY name')).map(item => item.name)];
+  const rows = await db.all(await hasStaffRoles()
+    ? "SELECT name FROM staff WHERE role='personal' ORDER BY name"
+    : "SELECT name FROM staff ORDER BY name");
+  return [users[0].name,...rows.map(item => item.name)];
 }
 
 export async function resolveOwner(name) {
   if (name === users[0].name) return name;
-  return (await db.get('SELECT name FROM staff WHERE lower(name)=lower(?)',String(name)))?.name;
+  const query = await hasStaffRoles()
+    ? "SELECT name FROM staff WHERE role='personal' AND lower(name)=lower(?)"
+    : "SELECT name FROM staff WHERE lower(name)=lower(?)";
+  return (await db.get(query,String(name)))?.name;
+}
+
+export async function listAccounts() {
+  const builtIn = users.map(({name,role})=>({name,role}));
+  const query = await hasStaffRoles()
+    ? 'SELECT name,role FROM staff ORDER BY name'
+    : "SELECT name,'personal' AS role FROM staff ORDER BY name";
+  return [...builtIn,...await db.all(query)];
 }
 
 export async function createUser(data,user,info) {
+  const role = data.role === undefined ? 'personal' : data.role;
+  if (!['personal','supervision'].includes(role)) throw fail(400,'Seleccioná Empleado o Supervisor.');
+  if (!canSupervise(user) || (role==='supervision' && user.role!=='admin')) {
+    throw fail(403,'Solo Admin puede crear supervisores.');
+  }
   const name = String(data.name ?? '').trim();
   const password = String(data.password ?? '');
   if (!/^[\p{L}\p{N}][\p{L}\p{N} ._@-]{1,79}$/u.test(name) || password.length < 10 || password.length > 128) {
@@ -63,11 +89,18 @@ export async function createUser(data,user,info) {
     || await db.get('SELECT 1 FROM staff WHERE lower(name)=lower(?)',name)) {
     throw fail(409,'Ya existe ese usuario.');
   }
+  const withRoles = await hasStaffRoles();
+  if (!withRoles && role==='supervision') {
+    throw fail(409,'Para crear supervisores falta aplicar migracion-roles.sql en PostgreSQL.');
+  }
   const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(password,salt,64).toString('hex');
   await db.transaction(async tx => {
-    const created = await tx.run('INSERT INTO staff VALUES (?,?,?) ON CONFLICT DO NOTHING',name,salt,scryptSync(password,salt,64).toString('hex'));
+    const created = withRoles
+      ? await tx.run('INSERT INTO staff (name,salt,hash,role) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',name,salt,hash,role)
+      : await tx.run('INSERT INTO staff (name,salt,hash) VALUES (?,?,?) ON CONFLICT DO NOTHING',name,salt,hash);
     if (!created.changes) throw fail(409,'Ya existe ese usuario.');
-    await record(info,user.name,'Alta de personal',{target:name},tx);
+    await record(info,user.name,role==='supervision'?'Alta de supervisor':'Alta de personal',{target:name},tx);
   });
-  return { name };
+  return { name,role };
 }

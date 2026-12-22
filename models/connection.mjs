@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS events (
   actor TEXT, date TEXT, action TEXT, reason TEXT
 );
 CREATE TABLE IF NOT EXISTS staff (
-  name TEXT PRIMARY KEY COLLATE NOCASE, salt TEXT NOT NULL, hash TEXT NOT NULL
+  name TEXT PRIMARY KEY COLLATE NOCASE, salt TEXT NOT NULL, hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'personal' CHECK (role IN ('personal','supervision'))
 );
 CREATE TABLE IF NOT EXISTS schedules (
   owner TEXT NOT NULL COLLATE NOCASE, day TEXT NOT NULL, start TEXT NOT NULL, "end" TEXT NOT NULL,
@@ -37,11 +38,14 @@ CREATE TABLE IF NOT EXISTS recurring_times (
   owner TEXT NOT NULL COLLATE NOCASE, weekday INTEGER NOT NULL, start TEXT, "end" TEXT,
   PRIMARY KEY(owner,weekday)
 );`);
+if (!process.env.DATABASE_URL && !(await db.all('PRAGMA table_info(staff)')).some(field => field.name === 'role')) {
+  await db.run("ALTER TABLE staff ADD COLUMN role TEXT NOT NULL DEFAULT 'personal' CHECK (role IN ('personal','supervision'))");
+}
 if (!process.env.DATABASE_URL && process.env.MARCACION_DB?.startsWith('piloto') && !(await db.get('SELECT 1 FROM staff LIMIT 1'))) {
   const demoPeople = ['Andrés Mora','Valeria Solís','Diego Vargas','Camila Rojas','María Fernanda','Pablo Jiménez','Sofía Castillo'];
   for (const name of demoPeople) {
     const salt = randomBytes(16).toString('hex');
-    await db.run('INSERT INTO staff VALUES (?,?,?) ON CONFLICT DO NOTHING',name,salt,scryptSync('Demo-Prueba-01',salt,64).toString('hex'));
+    await db.run('INSERT INTO staff (name,salt,hash) VALUES (?,?,?) ON CONFLICT DO NOTHING',name,salt,scryptSync('Demo-Prueba-01',salt,64).toString('hex'));
   }
   const demoToday = new Date();
   const demoDate = offset => new Date(demoToday.valueOf() - offset * 86_400_000).toISOString();

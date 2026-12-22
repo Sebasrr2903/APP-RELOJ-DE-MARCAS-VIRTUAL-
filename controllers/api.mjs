@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { fail } from '../models/errors.mjs';
-import { canSupervise, authenticate, listTeam, createUser } from '../models/users.mjs';
+import { canSupervise, authenticate, listTeam, listAccounts, createUser } from '../models/users.mjs';
 import { listSchedules, listRecurring, saveSchedule, saveRecurring, removeSchedule } from '../models/schedules.mjs';
 import { listMarks, createMark, reviewMark } from '../models/marks.mjs';
 
@@ -59,6 +59,11 @@ export async function handleApi(req,res,path,json) {
 
   const route = req.method + ' ' + path;
   if (route === 'GET /api/audit') return json(200,await auditHistory(user));
+  if (path === '/api/accounts') {
+    if (user.role !== 'admin') throw fail(403,'Acceso exclusivo de administración.');
+    if (req.method === 'GET') return json(200,await listAccounts());
+    if (req.method === 'POST') return json(201,await createUser(await body(req),user,info));
+  }
   if (supervisor) {
     switch (route) {
       case 'GET /api/team': return json(200,await listTeam());

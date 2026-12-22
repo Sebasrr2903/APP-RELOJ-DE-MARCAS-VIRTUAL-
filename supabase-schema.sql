@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS staff (
   name TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL
 );
+ALTER TABLE marcacion_campo.staff ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'personal' CHECK (role IN ('personal','supervision'));
 CREATE TABLE IF NOT EXISTS schedules (
   owner TEXT NOT NULL, day TEXT NOT NULL, start TEXT NOT NULL, "end" TEXT NOT NULL,
   PRIMARY KEY (owner,day)
