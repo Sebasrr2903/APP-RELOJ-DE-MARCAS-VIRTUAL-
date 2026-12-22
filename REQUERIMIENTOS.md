@@ -1,8 +1,7 @@
-# Requisito de ubicación para la marcación
+# Revisión de marcaciones
 
-- Cada entrada y salida requiere una lectura GPS satelital verificable para poder aprobarse.
-- Cada solicitud conserva la hora de recepción del servidor. En la interfaz se muestra la hora de Costa Rica.
-- Si no hay una lectura verificable, el registro queda como incidencia para Ivania y no valida la jornada.
-- Mientras el piloto use solo el navegador, las coordenadas se muestran como referencia y se bloquea la aprobación.
-- El acceso desde celular y laptop se mantiene. Está pendiente decidir cómo incorporar la captura GPS verificable según los dispositivos del equipo.
-- La jornada solo se valida cuando la entrada y la salida tienen GPS verificable y ambas fueron aprobadas por separado.
+- Las entradas y salidas se reciben pendientes de revisión. La hora de recepción proviene del servidor y se muestra en hora de Costa Rica.
+- Ivania y Admin pueden aprobar manualmente, rechazar con motivo, pedir aclaración o dejar pendiente cada marca. El personal puede responder las solicitudes sobre sus propias marcas.
+- La ubicación del navegador se conserva como referencia. La aprobación manual no certifica el GPS. Se muestra la advertencia aunque la marca esté aprobada.
+- La entrada y la salida se revisan de forma independiente. Aprobar una marca no aprueba la otra.
+- Toda decisión guarda el actor, la fecha, la acción y el motivo en el historial. La auditoría registra también el origen de la solicitud cuando está disponible.

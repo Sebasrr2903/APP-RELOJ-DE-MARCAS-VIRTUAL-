@@ -1,7 +1,7 @@
 import { record } from './audit.mjs';
 import { db } from './connection.mjs';
 import { fail } from './errors.mjs';
-import { resolveOwner } from './users.mjs';
+import { canSupervise, resolveOwner } from './users.mjs';
 
 const timesFor = owner => db.all('SELECT weekday,start,"end" FROM recurring_times WHERE owner=? ORDER BY weekday',owner);
 const calendarDay = value => {
@@ -13,7 +13,7 @@ const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const dateKey = date => date.toISOString().slice(0,10);
 
 export async function listSchedules(user) {
-  const supervisor = user.role === 'supervision';
+  const supervisor = canSupervise(user);
   const schedules = supervisor
     ? await db.all('SELECT * FROM schedules ORDER BY day DESC,owner')
     : await db.all('SELECT * FROM schedules WHERE owner=? ORDER BY day DESC',user.name);

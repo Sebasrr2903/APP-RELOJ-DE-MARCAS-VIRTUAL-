@@ -10,6 +10,21 @@ const users = [
 if (users.some(user => !user.password)) {
   throw new Error('Configurá MARCACION_EQUIPO y MARCACION_IVANIA antes de iniciar.');
 }
+// Admin is reserved. Never give an existing employee administrative privileges.
+const adminSecret = process.env.MARCACION_ADMIN;
+if (adminSecret) {
+  if (adminSecret.trim().length < 12 || adminSecret.length > 128 || users.some(u=>u.password===adminSecret)) {
+    throw new Error('MARCACION_ADMIN debe tener de 12 a 128 caracteres y ser distinta de las otras claves.');
+  }
+  if (await db.get('SELECT 1 FROM staff WHERE lower(name)=lower(?)','Admin')) {
+    console.warn('Acceso administrativo deshabilitado: ya existe personal con el nombre Admin.');
+  } else {
+    users.push({name:'Admin',role:'admin',password:adminSecret});
+  }
+}
+
+export const canSupervise = user => ['supervision','admin'].includes(user?.role);
+
 const same = (a,b) => {
   const x = Buffer.from(String(a)), y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x,y);
@@ -44,7 +59,7 @@ export async function createUser(data,user,info) {
   if (!/^[\p{L}\p{N}][\p{L}\p{N} ._@-]{1,79}$/u.test(name) || password.length < 10 || password.length > 128) {
     throw fail(400,'Ingresá un usuario válido y una contraseña de 10 a 128 caracteres.');
   }
-  if (users.some(account => account.name.toLowerCase() === name.toLowerCase())
+  if (name.toLowerCase()==='admin' || users.some(account => account.name.toLowerCase() === name.toLowerCase())
     || await db.get('SELECT 1 FROM staff WHERE lower(name)=lower(?)',name)) {
     throw fail(409,'Ya existe ese usuario.');
   }

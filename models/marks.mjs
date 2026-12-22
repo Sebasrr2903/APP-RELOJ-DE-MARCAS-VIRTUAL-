@@ -1,3 +1,4 @@
+import { canSupervise } from './users.mjs';
 import { record, cutoff } from './audit.mjs';
 import { db } from './connection.mjs';
 import { fail } from './errors.mjs';
@@ -5,7 +6,7 @@ import { fail } from './errors.mjs';
 const now = () => new Date().toISOString();
 
 export async function listMarks(user) {
-  const supervisor = user.role === 'supervision';
+  const supervisor = canSupervise(user);
   const marks = supervisor
     ? await db.all(`SELECT m.*, a.ip AS "markIp", a.source AS "ipSource"
         FROM marks m LEFT JOIN audit_log a
@@ -46,14 +47,16 @@ export async function createMark(user,data,info) {
 }
 
 export async function reviewMark(user,data,info) {
-  const supervisor = user.role === 'supervision';
+  const supervisor = canSupervise(user);
   const mark = await db.get('SELECT * FROM marks WHERE id=?',String(data.id));
   if (!mark || (!supervisor && mark.owner !== user.name)) throw fail(404,'Marca no encontrada.');
-  const reason = String(data.reason??'').trim().slice(0,500);
+  const reason = data.action === 'Aprobar'
+    ? 'Aprobación manual sin GPS verificable.'
+    : String(data.reason??'').trim().slice(0,500);
   const states = { Aprobar:'Aprobada', Rechazar:'Rechazada', Aclarar:'Requiere aclaración', Responder:'Pendiente de revisión' };
   const allowed = supervisor ? ['Aprobar','Rechazar','Aclarar'] : ['Responder'];
   const expected = supervisor ? 'Pendiente de revisión' : 'Requiere aclaración';
-  if (data.action === 'Aprobar') throw fail(409,'Esta marca no tiene una lectura GPS verificable.');
+  if (!supervisor && data.action !== 'Responder') throw fail(403,'Solo supervisión o administración puede revisar marcas.');
   if (!allowed.includes(data.action) || (data.action !== 'Aprobar' && !reason)) throw fail(400,'Indicá el motivo.');
   if (mark.status !== expected) throw fail(409,'La marca cambió de estado. Actualizá la lista.');
   await db.transaction(async tx => {

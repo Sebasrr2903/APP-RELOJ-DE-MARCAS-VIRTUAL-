@@ -19,4 +19,5 @@ services:
         sync: false
       - key: MARCACION_IVANIA
         sync: false
-
+      - key: MARCACION_ADMIN
+        generateValue: true

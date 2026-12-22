@@ -17,8 +17,9 @@ npm.cmd ci
 | --- | --- | --- |
 | Personal | Equipo | Equipo-Prueba-01 |
 | Supervisión | Ivania | Ivania-Prueba-01 |
+| Administración | Admin | Clave temporal que muestra iniciar.ps1 -Demo en la terminal local |
 
-El modo demo crea su propia base SQLite al arrancar. El ZIP incluye el esquema SQL y la configuración para conectar a Supabase desde Render. Consultá RENDER-SUPABASE.md para ese despliegue. La aprobación sigue bloqueada cuando falta GPS verificable.
+El modo demo crea su propia base SQLite al arrancar. El ZIP incluye el esquema SQL y la configuración para conectar a Supabase desde Render. Consultá RENDER-SUPABASE.md para ese despliegue. Ivania y Admin pueden aprobar, rechazar o solicitar aclaración en cada marca pendiente, aunque no haya GPS verificable. La aprobación manual queda registrada y conserva el estado del GPS.
 
 
 ## Arquitectura modelo-vista-controlador
@@ -34,3 +35,11 @@ El modo demo crea su propia base SQLite al arrancar. El ZIP incluye el esquema S
 Ivania puede consultar accesos correctos y fallidos, cierres explícitos, altas, horarios, marcas y revisiones completadas. El historial consulta las coordenadas desde la marca y estima el navegador y dispositivo. No copia fotos ni guarda contraseñas. Los eventos previos a la instalación no tienen IP histórica.
 
 Se muestran 90 días en hora de Costa Rica. El servidor elimina eventos vencidos al arrancar y cada hora sin borrar marcas. IP habitual indica coincidencia con el evento autenticado anterior. Se compara cada salida con la última entrada abierta por orden de recepción. IP compartida señala cuentas distintas con marcas desde la misma IP en el mismo día de Costa Rica. Tres fallos por nombre o IP en diez minutos generan una alerta. El nombre indicado en un intento fallido no identifica a quien lo hizo.
+
+## Administración
+
+Admin puede revisar marcas y consultar la auditoría, gestionar horarios y dar de alta personal, con los mismos permisos operativos que Ivania y un historial de acciones separado. No se asignan privilegios mediante el formulario de personal.
+
+En el servidor, la cuenta se activa mediante MARCACION_ADMIN. Configurá un secreto independiente de 12 a 128 caracteres. Si no está definido, las otras cuentas siguen funcionando. Si ya existe un empleado llamado Admin, permanece como personal y se deshabilita la cuenta administrativa para evitar una colisión.
+
+El archivo render.yaml solicita a Render generar el secreto mediante generateValue cuando se sincroniza el Blueprint. Para servicios configurados manualmente, agregá MARCACION_ADMIN en Environment y volvé a desplegar. No copies el secreto en el repositorio.

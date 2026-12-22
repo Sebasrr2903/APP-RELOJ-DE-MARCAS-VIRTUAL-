@@ -1,10 +1,10 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
 Object.assign(process.env, {
-  DATABASE_URL:'', RENDER:'', MARCACION_DB:':memory:', MARCACION_HOST:'127.0.0.1',
+  MARCACION_ADMIN:randomUUID(), DATABASE_URL:'', RENDER:'', MARCACION_DB:':memory:', MARCACION_HOST:'127.0.0.1',
   PORT:'0', MARCACION_EQUIPO:'personal-test', MARCACION_IVANIA:'supervisor-test'
 });
 const { server } = await import('../server.mjs');
@@ -53,7 +53,7 @@ test('Sesiones, permisos, horarios y revisión de marcas',async () => {
   await employee('marks',mark,201);
   await employee('marks',mark);
   assert.equal((await admin('marks'))[0].gpsVerified,false);
-  await admin('review',{id,action:'Aprobar'},409);
+  await employee('review',{id,action:'Aprobar'},403);
   await admin('review',{id,action:'Aclarar',reason:'Detalle'});
   await employee('review',{id,action:'Responder',reason:'Sin señal'});
   assert.equal((await employee('marks'))[0].events.length,2);
@@ -197,4 +197,37 @@ test('Rotaciones por persona, excepción diaria y restauración',async () => {
   await admin('recurring/delete',rule);
   assert.deepEqual(await employee('schedules'),[]);
   assert.ok(!(await admin('recurring')).some(r=>r.owner===rule.owner));
+});
+
+test('Ivania y Admin aprueban de forma independiente sin certificar GPS ni permitir autoaprobación',async () => {
+  const person=client(), supervisor=client(), admin=client();
+  await person('login',{name:'Equipo',password:'personal-test'});
+  await supervisor('login',{name:'Ivania',password:'supervisor-test'});
+  await admin('login',{name:'Admin',password:'supervisor-test'},401);
+  assert.deepEqual(await admin('login',{name:'admin',password:process.env.MARCACION_ADMIN}),
+    {name:'Admin',role:'admin'});
+  await supervisor('team',{name:'ADMIN',password:randomUUID()},409);
+  assert.ok((await admin('team')).includes('Equipo'));
+  await admin('recurring');
+  await admin('schedules');
+  const entry=randomUUID(), exit=randomUUID();
+  for (const [id,kind] of [[entry,'Entrada'],[exit,'Salida']]) {
+    await person('marks',{id,kind,captured:new Date().toISOString(),reason:'Sin ubicación'},201);
+    await person('review',{id,action:'Aprobar',role:'admin'},403);
+  }
+  await supervisor('review',{id:entry,action:'Aprobar'});
+  assert.equal((await person('marks')).find(m=>m.id===exit).status,'Pendiente de revisión');
+  await admin('review',{id:entry,action:'Aprobar'},409);
+  await admin('review',{id:exit,action:'Aprobar'});
+  await supervisor('review',{id:exit,action:'Rechazar',reason:'Cambio'},409);
+  const all=await admin('marks'), audit=await admin('audit');
+  for (const [id,actor] of [[entry,'Ivania'],[exit,'Admin']]) {
+    const mark=all.find(m=>m.id===id);
+    assert.equal(mark.status,'Aprobada');
+    assert.equal(mark.gpsVerified,false);
+    assert.equal(mark.events.length,1);
+    assert.equal(mark.events[0].actor,actor);
+    assert.match(mark.events[0].reason,/manual sin GPS/);
+    assert.ok(audit.some(e=>e.mark===id && e.actor===actor && e.action==='Aprobar'));
+  }
 });

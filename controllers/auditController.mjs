@@ -1,3 +1,4 @@
+import { canSupervise } from '../models/users.mjs';
 import { isIP } from 'node:net';
 import { listAudit } from '../models/audit.mjs';
 import { fail } from '../models/errors.mjs';
@@ -28,6 +29,6 @@ export function requestInfo(req, render = process.env.RENDER === 'true') {
 }
 
 export async function auditHistory(user) {
-  if (user.role !== 'supervision') throw fail(403,'Acceso exclusivo de supervisión.');
+  if (!canSupervise(user)) throw fail(403,'Acceso exclusivo de supervisión.');
   return listAudit();
 }

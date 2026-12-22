@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { fail } from '../models/errors.mjs';
-import { authenticate, listTeam, createUser } from '../models/users.mjs';
+import { canSupervise, authenticate, listTeam, createUser } from '../models/users.mjs';
 import { listSchedules, listRecurring, saveSchedule, saveRecurring, removeSchedule } from '../models/schedules.mjs';
 import { listMarks, createMark, reviewMark } from '../models/marks.mjs';
 
@@ -55,7 +55,7 @@ export async function handleApi(req,res,path,json) {
     return json(200,{});
   }
   if (path === '/api/me' && req.method === 'GET') return json(200,{name:user.name,role:user.role});
-  const supervisor = user.role === 'supervision';
+  const supervisor = canSupervise(user);
 
   const route = req.method + ' ' + path;
   if (route === 'GET /api/audit') return json(200,await auditHistory(user));
