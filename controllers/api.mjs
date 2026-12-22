@@ -1,0 +1,87 @@
+import { randomBytes } from 'node:crypto';
+import { fail } from '../models/errors.mjs';
+import { authenticate, listTeam, createUser } from '../models/users.mjs';
+import { listSchedules, listRecurring, saveSchedule, saveRecurring } from '../models/schedules.mjs';
+import { listMarks, createMark, reviewMark } from '../models/marks.mjs';
+
+import { requestInfo, auditHistory } from './auditController.mjs';
+import { record } from '../models/audit.mjs';
+
+const sessions = new Map();
+
+async function body(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1_500_000) throw fail(413,'La foto supera el tamaño permitido.');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString()); }
+  catch { throw fail(400,'Solicitud inválida.'); }
+}
+
+export async function handleApi(req,res,path,json) {
+  const info = requestInfo(req);
+  const cookie = req.headers.cookie?.match(/(?:^|;\s*)marcacion=([a-f0-9]+)/)?.[1];
+  const session = sessions.get(cookie);
+  const user = session?.expires > Date.now() ? session.user : undefined;
+  if (req.method === 'POST' && req.headers['content-type'] !== 'application/json') {
+    throw fail(415,'Formato de solicitud inválido.');
+  }
+  const cookieFlags = '; HttpOnly; SameSite=Strict; Path=/' + (process.env.MARCACION_HTTPS === '1' ? '; Secure' : '');
+  if (path === '/api/login' && req.method === 'POST') {
+    const data = await body(req);
+    let account;
+    try {
+      account = await authenticate(data);
+    } catch (error) {
+      if (error.status === 401) {
+        await record(info,String(data.name ?? '').trim().slice(0,80),'Acceso fallido');
+      }
+      throw error;
+    }
+    await record(info,account.name,'Inicio de sesión');
+    const token = randomBytes(32).toString('hex');
+    sessions.set(token,{user:account,expires:Date.now()+8*3600_000});
+    res.setHeader('Set-Cookie','marcacion='+token+cookieFlags+'; Max-Age=28800');
+    return json(200,{name:account.name,role:account.role});
+  }
+  if (!user) throw fail(401,'Iniciá sesión.');
+  if (path === '/api/logout' && req.method === 'POST') {
+    await record(info,user.name,'Cierre de sesión');
+    sessions.delete(cookie);
+    res.setHeader('Set-Cookie','marcacion=; Max-Age=0'+cookieFlags);
+    return json(200,{});
+  }
+  if (path === '/api/me' && req.method === 'GET') return json(200,{name:user.name,role:user.role});
+  const supervisor = user.role === 'supervision';
+
+  const route = req.method + ' ' + path;
+  if (route === 'GET /api/audit') return json(200,await auditHistory(user));
+  if (supervisor) {
+    switch (route) {
+      case 'GET /api/team': return json(200,await listTeam());
+      case 'POST /api/team': return json(201,await createUser(await body(req),user,info));
+      case 'GET /api/recurring': return json(200,await listRecurring());
+      case 'POST /api/recurring':
+        await saveRecurring(await body(req),user,info);
+        return json(200,{});
+      case 'POST /api/schedules':
+        await saveSchedule(await body(req),user,info);
+        return json(200,{});
+    }
+  } else if (route === 'POST /api/marks') {
+    const created = await createMark(user,await body(req),info);
+    return json(created ? 201 : 200,{});
+  }
+
+  switch (route) {
+    case 'GET /api/schedules': return json(200,await listSchedules(user));
+    case 'GET /api/marks': return json(200,await listMarks(user));
+    case 'POST /api/review':
+      await reviewMark(user,await body(req),info);
+      return json(200,{});
+    default: return json(404,{message:'Página no encontrada.'});
+  }
+}

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: marcacion-campo
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run check
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: MARCACION_HOST
+        value: 0.0.0.0
+      - key: MARCACION_HTTPS
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA_CERT
+        sync: false
+      - key: MARCACION_EQUIPO
+        sync: false
+      - key: MARCACION_IVANIA
+        sync: false
+

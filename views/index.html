@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es-CR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>America Service | Marcación en campo</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main id="loginScreen" class="modal">
+    <section class="login-card" aria-labelledby="loginTitle">
+      <div class="as-brand">
+      <svg role="img" aria-label="America Service" viewBox="0 0 226 56" xmlns="http://www.w3.org/2000/svg">
+        <path fill="#082e5c" d="M1 53 32 3H48L58 19H39Q35 19 32 24L26 34Q25 38 31 42L33 43H23L17 53Z"/>
+        <path fill="#ed1929" d="M22 53 27 46H55L40 29Q36 23 44 23H60L73 45Q77 53 69 53H58L48 41 54 53Z"/>
+        <text x="79" y="32" fill="#082e5c" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="26" textLength="145" lengthAdjust="spacingAndGlyphs">AMERICA</text>
+        <text x="80" y="53" fill="#082e5c" font-family="Arial,sans-serif" font-weight="700" font-size="19" letter-spacing="6" textLength="148" lengthAdjust="spacingAndGlyphs">SERVICE</text>
+      </svg>
+    </div>
+      <div class="login-body">
+        <p class="login-label">Marcación en campo</p>
+        <h1 id="loginTitle">Iniciá sesión</h1>
+        <p class="login-client">Personal de America Service asignado a <strong>Claro</strong></p>
+        <form id="login">
+          <label class="field">Usuario<input name="name" required autocomplete="username"></label>
+          <label class="field">Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
+          <button class="primary">Ingresar</button>
+        </form>
+        <p id="loginNotice" role="alert"></p>
+        <p class="login-policy">Para supervisar la asistencia y el acceso, registramos IP, navegador y dispositivo durante 90 días. Las marcas pueden incluir foto y ubicación.</p>
+      </div>
+    </section>
+  </main>
+  <div id="app" class="app" hidden><aside class="sidebar"><div class="as-brand">
+      <svg role="img" aria-label="America Service" viewBox="0 0 226 56" xmlns="http://www.w3.org/2000/svg">
+        <path fill="#082e5c" d="M1 53 32 3H48L58 19H39Q35 19 32 24L26 34Q25 38 31 42L33 43H23L17 53Z"/>
+        <path fill="#ed1929" d="M22 53 27 46H55L40 29Q36 23 44 23H60L73 45Q77 53 69 53H58L48 41 54 53Z"/>
+        <text x="79" y="32" fill="#082e5c" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="26" textLength="145" lengthAdjust="spacingAndGlyphs">AMERICA</text>
+        <text x="80" y="53" fill="#082e5c" font-family="Arial,sans-serif" font-weight="700" font-size="19" letter-spacing="6" textLength="148" lengthAdjust="spacingAndGlyphs">SERVICE</text>
+      </svg>
+    </div><p class="eyebrow">Marcación en campo</p><nav class="nav" id="nav">
+<button data-view="dashboard" class="active">▦ <span>Resumen</span></button>
+<button data-view="team">♧ <span>Personal y jornadas</span></button>
+<button data-view="schedule">▣ <span>Horarios</span></button>
+<button data-view="clarifications">▢ <span>Aclaraciones <b id="clarCount">0</b></span></button>
+<button data-view="audit" aria-label="Auditoría y seguridad" title="Auditoría y seguridad">◎ <span>Auditoría y seguridad</span></button></nav><div class="sidebar-bottom"><div class="privacy"><strong>♢ Tu información, protegida</strong><p>Acceso individual y supervisión asignada.</p></div><p class="assignment">Servicio para <strong>Claro</strong><small>Costa Rica · Uso interno</small></p></div></aside><div class="content"><header class="topbar"><div class="crumb"><span id="area">Supervisión</span> <strong id="crumb">Resumen</strong></div><div class="top-actions"><span class="demo">Demostración</span><div class="profile"><span class="avatar" id="profileAvatar">IV</span><div><strong id="profileName">Ivania</strong><small id="profileRole">Supervisora</small></div></div><button class="logout" id="logout" title="Cerrar sesión">Salir</button></div></header><main class="main"><div id="notice" role="status" aria-live="polite"></div><div id="supervisorViews"><section id="auditView" hidden></section><section id="dashboardView"></section><section id="teamView" hidden></section><section id="scheduleView" hidden></section><section id="clarificationsView" hidden></section></div><section id="personalView" hidden></section></main></div></div>
+  <script src="/audit.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

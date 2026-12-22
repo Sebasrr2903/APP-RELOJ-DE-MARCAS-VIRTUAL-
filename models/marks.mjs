@@ -1,0 +1,62 @@
+import { record } from './audit.mjs';
+import { db } from './connection.mjs';
+import { fail } from './errors.mjs';
+
+const now = () => new Date().toISOString();
+
+export async function listMarks(user) {
+  const supervisor = user.role === 'supervision';
+  const marks = supervisor
+    ? await db.all('SELECT * FROM marks ORDER BY received DESC')
+    : await db.all('SELECT * FROM marks WHERE owner=? ORDER BY received DESC',user.name);
+  return Promise.all(marks.map(async mark => ({...mark,gpsVerified:false,
+    events:await db.all('SELECT actor,date,action,reason FROM events WHERE mark=? ORDER BY id',mark.id)})));
+}
+
+export async function createMark(user,data,info) {
+  if (!/^[a-f0-9-]{36}$/.test(data.id) || !['Entrada','Salida'].includes(data.kind)) {
+    throw fail(400,'La marca es inválida.');
+  }
+  if (await db.get('SELECT 1 FROM marks WHERE id=? AND owner=?',data.id,user.name)) return false;
+  const reason = String(data.reason ?? '').trim().slice(0,500);
+  const photo = typeof data.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data.photo)
+    ? data.photo : null;
+  const validLocation = Number.isFinite(data.lat) && Math.abs(data.lat)<=90
+    && Number.isFinite(data.lon) && Math.abs(data.lon)<=180
+    && Number.isFinite(data.accuracy) && data.accuracy>=0;
+  if ((!photo || !validLocation) && !reason) throw fail(400,'Capturá la evidencia o explicá la excepción.');
+  if (!Number.isFinite(Date.parse(data.captured))) throw fail(400,'Hora de captura inválida.');
+  let inserted = false;
+  await db.transaction(async tx => {
+    const created = await tx.run(`INSERT INTO marks (id,owner,kind,captured,received,site,device,lat,lon,accuracy,photo,reason)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,data.id,user.name,data.kind,new Date(data.captured).toISOString(),
+        now(),String(data.site??'').slice(0,120), data.device === 'Celular' ? 'Celular' : 'Laptop',
+        validLocation ? data.lat : null, validLocation ? data.lon : null,
+        validLocation ? data.accuracy : null,photo,reason);
+    if (!created.changes && !await tx.get('SELECT 1 FROM marks WHERE id=? AND owner=?',data.id,user.name)) {
+      throw fail(409,'La marca ya existe.');
+    }
+    inserted = Boolean(created.changes);
+    if (inserted) await record(info,user.name,data.kind,{mark:data.id},tx);
+  });
+  return inserted;
+}
+
+export async function reviewMark(user,data,info) {
+  const supervisor = user.role === 'supervision';
+  const mark = await db.get('SELECT * FROM marks WHERE id=?',String(data.id));
+  if (!mark || (!supervisor && mark.owner !== user.name)) throw fail(404,'Marca no encontrada.');
+  const reason = String(data.reason??'').trim().slice(0,500);
+  const states = { Aprobar:'Aprobada', Rechazar:'Rechazada', Aclarar:'Requiere aclaración', Responder:'Pendiente de revisión' };
+  const allowed = supervisor ? ['Aprobar','Rechazar','Aclarar'] : ['Responder'];
+  const expected = supervisor ? 'Pendiente de revisión' : 'Requiere aclaración';
+  if (data.action === 'Aprobar') throw fail(409,'Esta marca no tiene una lectura GPS verificable.');
+  if (!allowed.includes(data.action) || (data.action !== 'Aprobar' && !reason)) throw fail(400,'Indicá el motivo.');
+  if (mark.status !== expected) throw fail(409,'La marca cambió de estado. Actualizá la lista.');
+  await db.transaction(async tx => {
+    const changed = await tx.run('UPDATE marks SET status=? WHERE id=? AND status=?',states[data.action],mark.id,expected);
+    if (!changed.changes) throw fail(409,'La marca cambió de estado. Actualizá la lista.');
+    await tx.run('INSERT INTO events (mark,actor,date,action,reason) VALUES (?,?,?,?,?)',mark.id,user.name,now(),data.action,reason);
+    await record(info,user.name,data.action,{mark:mark.id,target:mark.owner},tx);
+  });
+}
