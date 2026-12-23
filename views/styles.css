@@ -208,3 +208,7 @@ input,select,textarea{accent-color:var(--ink);min-width:0}
 .official-time{background:#eef5ff;color:var(--ink);padding:14px 16px;margin-bottom:18px;border-radius:10px}
 .official-time strong{display:block;font-size:20px;font-variant-numeric:tabular-nums;margin:4px 0}
 .official-time small{color:var(--muted)}
+
+.mark-dates{align-items:flex-end}
+.toolbar + .mark-dates{margin-top:12px}
+.mark-dates input[type=date]{min-width:0;width:100%}

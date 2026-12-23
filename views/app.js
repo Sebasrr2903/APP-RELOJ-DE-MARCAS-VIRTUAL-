@@ -86,10 +86,47 @@ function stats() {
   return `<div class="grid stats"><div class="stat"><div class="stat-head">Personal del equipo <span class="stat-icon">♧</span></div><strong>${String(Math.max(team.length,1)).padStart(2,'0')}</strong><small>Personas activas</small></div><div class="stat"><div class="stat-head">Con marca hoy <span class="stat-icon">♙</span></div><strong>${String(new Set(marks.filter(mark=>day(mark.received)===day(new Date())).map(mark=>mark.owner)).size).padStart(2,'0')}</strong><small>Registros recibidos</small></div><div class="stat"><div class="stat-head">Pendientes de revisión <span class="stat-icon">◷</span></div><strong>${String(pending).padStart(2,'0')}</strong><small>Requieren tu atención</small></div><div class="stat"><div class="stat-head">Marcas aprobadas <span class="stat-icon">✓</span></div><strong>${String(approved).padStart(2,'0')}</strong><small>Entradas y salidas individuales</small></div></div>`;
 }
 function renderDashboard() {
-  setHTML('dashboardView',pageHead('Resumen de asistencia','Personal de America Service asignado a Claro.','<button class="primary" data-view-action="team">＋ Agregar personal</button>')+stats()+`<div class="notice"><span>🛡</span><div><strong>Revisión manual</strong><p>La ubicación del navegador es una referencia. Revisá la evidencia de cada entrada y salida antes de aprobar, pedir aclaración o rechazar.</p></div></div><section class="panel"><div class="panel-head"><h2>Marcas del equipo <span class="pill blue">${marks.length} registros</span></h2><button class="secondary" id="dashboardRefresh">↻ Actualizar</button></div><div class="panel-body"><div class="toolbar"><input id="dashSearch" placeholder="⌕ Buscar persona, lugar o equipo..."/><select id="dashStatus"><option value="">Todos los estados</option><option>Pendiente de revisión</option><option>Requiere aclaración</option><option>Aprobada</option><option>Rechazada</option></select></div></div><div id="dashMarks">${renderMarkList(marks)}</div></section>`);
-  $('dashboardRefresh').onclick=()=>execute(refresh); $('dashSearch').oninput=filterDashboard; $('dashStatus').onchange=filterDashboard; document.querySelector('[data-view-action]')?.addEventListener('click',()=>{setView('team');showUserForm();}); bindMarkActions();
+  setHTML('dashboardView',pageHead('Resumen de asistencia','Personal de America Service asignado a Claro.','<button class="primary" data-view-action="team">＋ Agregar personal</button>')+stats()+`<div class="notice"><span>🛡</span><div><strong>Revisión manual</strong><p>La ubicación del navegador es una referencia. Revisá la evidencia de cada entrada y salida antes de aprobar, pedir aclaración o rechazar.</p></div></div><section class="panel"><div class="panel-head"><h2>Marcas del equipo <span class="pill blue" id="dashCount"></span></h2><button class="secondary" id="dashboardRefresh">↻ Actualizar</button></div><div class="panel-body"><div class="toolbar"><input id="dashSearch" placeholder="⌕ Buscar persona, lugar o equipo..."/><select id="dashStatus"><option value="">Todos los estados</option><option>Pendiente de revisión</option><option>Requiere aclaración</option><option>Aprobada</option><option>Rechazada</option></select></div>${dateFilters("dash")}</div><div id="dashMarks"></div></section>`);
+  $('dashboardRefresh').onclick=()=>execute(refresh); bindFilters('dash'); document.querySelector('[data-view-action]')?.addEventListener('click',()=>{setView('team');showUserForm();});
 }
-function filterDashboard(){const search=$('dashSearch').value.toLocaleLowerCase();const status=$('dashStatus').value;setHTML('dashMarks',renderMarkList(marks.filter(mark=>(!search||`${mark.owner} ${mark.site} ${mark.equipment?.host||''}`.toLocaleLowerCase().includes(search))&&(!status||mark.status===status))));bindMarkActions();}
+const markFilters = {dash:{}, personal:{}};
+function dateFilters(prefix) {
+  return '<div class="toolbar mark-dates">'+
+    '<label class="field">Fecha<input type="date" id="'+prefix+'Date"></label>'+
+    '<label class="field">Hasta (opcional)<input type="date" id="'+prefix+'End"></label>'+
+    '<button type="button" class="secondary" id="'+prefix+'Clear">Limpiar filtros</button></div>';
+}
+function bindFilters(prefix) {
+  const state = markFilters[prefix];
+  const fields = prefix === 'dash' ? ['Date','End','Search','Status'] : ['Date','End'];
+  function update() {
+    for (const key of fields) state[key] = $(prefix+key).value;
+    const {Date:from, End:to, Search:query='', Status:status} = state;
+    const search = query.trim().toLocaleLowerCase();
+    const invalid = from && to && from > to;
+    const list = invalid ? [] : marks.filter(mark=>{
+      if (status && mark.status !== status) return false;
+      if (search && ![mark.owner,mark.site,mark.equipment?.host].join(' ').toLocaleLowerCase().includes(search)) return false;
+      if (!from && !to) return true;
+      const date = day(mark.received);
+      return (!from || date >= from) && date <= (to || from);
+    });
+    $(prefix+'Count').textContent = list.length + (list.length===1?' registro':' registros');
+    setHTML(prefix+'Marks',invalid ? empty('La fecha final debe ser igual o posterior a la inicial.') : renderMarkList(list));
+    bindMarkActions();
+  }
+  for (const key of fields) {
+    const field = $(prefix+key);
+    field.value = state[key] || '';
+    if (key==='Search') field.oninput=update;
+    else field.onchange=update;
+  }
+  $(prefix+'Clear').onclick=()=>{
+    for (const key of fields) $(prefix+key).value='';
+    update();
+  };
+  update();
+}
 const roleLabels = {personal:'Empleado',supervision:'Supervisor',admin:'Administrador'};
 let accounts = [];
 
@@ -247,7 +284,7 @@ function bindMarkActions() {
   });
 }
 
-function renderPersonal(){setHTML('personalView',pageHead('Mi jornada','Marcá tu entrada y salida desde celular o laptop.')+'<div id="shiftReminders"></div>'+personalSchedule()+`<section class="panel capture"><div class="panel-head"><h2>Nueva marca</h2><span class="demo">Demostración</span></div><div class="panel-body"><form id="capture"><div class="official-time">Hora de Costa Rica <strong id="officialClock"></strong><small>La fecha y la hora se registran automáticamente cuando el servidor recibe tu marca.</small></div><div class="row"><label class="field">Movimiento<select name="kind"><option>Entrada</option><option>Salida</option></select></label><label class="field">Lugar o cliente<input name="site" maxlength="120" placeholder="Opcional"></label></div>${equipmentPanel()}<p><button type="button" class="secondary" id="camera">▣ Abrir cámara frontal</button> <button type="button" class="secondary" id="photo" hidden>Tomar selfie</button></p><video id="preview" autoplay playsinline muted hidden></video><img id="selfie" alt="Selfie capturada" hidden><p class="muted">La ubicación se captura automáticamente al enviar. La ubicación del navegador es una referencia. Supervisión revisará tu marca.</p><label id="lateOption"><input type="checkbox" name="late"> Reportar llegada tardía</label><p><label class="field">Observación (opcional)<textarea name="observation" rows="2" maxlength="350" placeholder="Agregá un comentario para supervisión"></textarea></label></p><p><button class="primary" id="send">Enviar marca</button></p></form></div></section><section class="panel" style="margin-top:20px"><div class="panel-head"><h2>Mis marcas</h2><button class="secondary" id="personalRefresh">↻ Actualizar</button></div><div id="personalMarks">${renderMarkList(marks)}</div></section>`);showClock();bindCapture();bindMarkActions();if(typeof startReminders==='function') startReminders(user.name);$('personalRefresh').onclick=()=>execute(refresh);}
+function renderPersonal(){setHTML('personalView',pageHead('Mi jornada','Marcá tu entrada y salida desde celular o laptop.')+'<div id="shiftReminders"></div>'+personalSchedule()+`<section class="panel capture"><div class="panel-head"><h2>Nueva marca</h2><span class="demo">Demostración</span></div><div class="panel-body"><form id="capture"><div class="official-time">Hora de Costa Rica <strong id="officialClock"></strong><small>La fecha y la hora se registran automáticamente cuando el servidor recibe tu marca.</small></div><div class="row"><label class="field">Movimiento<select name="kind"><option>Entrada</option><option>Salida</option></select></label><label class="field">Lugar o cliente<input name="site" maxlength="120" placeholder="Opcional"></label></div>${equipmentPanel()}<p><button type="button" class="secondary" id="camera">▣ Abrir cámara frontal</button> <button type="button" class="secondary" id="photo" hidden>Tomar selfie</button></p><video id="preview" autoplay playsinline muted hidden></video><img id="selfie" alt="Selfie capturada" hidden><p class="muted">La ubicación se captura automáticamente al enviar. La ubicación del navegador es una referencia. Supervisión revisará tu marca.</p><label id="lateOption"><input type="checkbox" name="late"> Reportar llegada tardía</label><p><label class="field">Observación (opcional)<textarea name="observation" rows="2" maxlength="350" placeholder="Agregá un comentario para supervisión"></textarea></label></p><p><button class="primary" id="send">Enviar marca</button></p></form></div></section><section class="panel" style="margin-top:20px"><div class="panel-head"><h2>Mis marcas <span class="pill blue" id="personalCount"></span></h2><button class="secondary" id="personalRefresh">↻ Actualizar</button></div><div class="panel-body">${dateFilters("personal")}</div><div id="personalMarks"></div></section>`);showClock();bindCapture();bindFilters('personal');if(typeof startReminders==='function') startReminders(user.name);$('personalRefresh').onclick=()=>execute(refresh);}
 function stopCamera(){stream?.getTracks().forEach(track=>track.stop());stream=undefined;const preview=$('preview');if(preview){preview.srcObject=null;preview.hidden=true}$('photo')?.setAttribute('hidden','');}
 function bindCapture(){const capture=$('capture');const equipment=bindEquipment();
   const {kind,late}=capture.elements;
