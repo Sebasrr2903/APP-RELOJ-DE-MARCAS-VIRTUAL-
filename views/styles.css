@@ -194,3 +194,6 @@ input,select,textarea{accent-color:var(--ink);min-width:0}
   .shift-dialog .weekday{grid-template-columns:1fr 1fr}
   .shift-dialog .weekday>label:first-child{grid-column:1/-1}
 }
+
+.table .remove-employee{color:#a51225;border-color:#e9bbc2;margin:4px 0}
+.table .remove-employee:hover{background:#fff1f3}

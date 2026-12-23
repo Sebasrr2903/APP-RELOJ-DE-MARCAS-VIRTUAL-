@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { fail } from '../models/errors.mjs';
-import { canSupervise, authenticate, listTeam, listAccounts, createUser } from '../models/users.mjs';
+import { canSupervise, authenticate, listTeam, listAccounts, createUser, removeEmployee, sessionActive } from '../models/users.mjs';
 import { listSchedules, listRecurring, saveSchedule, saveRecurring, removeSchedule } from '../models/schedules.mjs';
 import { listMarks, createMark, reviewMark } from '../models/marks.mjs';
 
@@ -47,7 +47,10 @@ export async function handleApi(req,res,path,json) {
     res.setHeader('Set-Cookie','marcacion='+token+cookieFlags+'; Max-Age=28800');
     return json(200,{name:account.name,role:account.role});
   }
-  if (!user) throw fail(401,'Iniciá sesión.');
+  if (!user || !await sessionActive(user)) {
+    sessions.delete(cookie);
+    throw fail(401,'Iniciá sesión.');
+  }
   if (path === '/api/logout' && req.method === 'POST') {
     await record(info,user.name,'Cierre de sesión');
     sessions.delete(cookie);
@@ -59,6 +62,10 @@ export async function handleApi(req,res,path,json) {
 
   const route = req.method + ' ' + path;
   if (route === 'GET /api/audit') return json(200,await auditHistory(user));
+  if (route === 'POST /api/team/delete') {
+    await removeEmployee(await body(req),user,info);
+    return json(200,{});
+  }
   if (path === '/api/accounts') {
     if (user.role !== 'admin') throw fail(403,'Acceso exclusivo de administración.');
     if (req.method === 'GET') return json(200,await listAccounts());

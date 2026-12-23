@@ -1,7 +1,7 @@
 import { record } from './audit.mjs';
 import { db } from './connection.mjs';
 import { fail } from './errors.mjs';
-import { canSupervise, resolveOwner } from './users.mjs';
+import { canSupervise, resolveOwner, listTeam } from './users.mjs';
 
 const timesFor = owner => db.all('SELECT weekday,start,"end" FROM recurring_times WHERE owner=? ORDER BY weekday',owner);
 const calendarDay = value => {
@@ -19,10 +19,12 @@ export async function listSchedules(user) {
     : await db.all('SELECT * FROM schedules WHERE owner=? ORDER BY day DESC',user.name);
   const rules = supervisor ? await db.all('SELECT * FROM recurring')
     : await db.all('SELECT * FROM recurring WHERE owner=?',user.name);
+  const active = supervisor ? new Set(await listTeam()) : null;
   const keys = new Set(schedules.map(item => JSON.stringify([item.owner,item.day])));
   const today = calendarDay(new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Costa_Rica'}).format(new Date()));
   const dayMs = 86_400_000;
   for (const rule of rules) {
+    if (active && !active.has(rule.owner)) continue;
     const anchor = calendarDay(rule.anchor);
     const times = new Map((await timesFor(rule.owner)).map(item => [item.weekday,item]));
     const firstSaturday = anchor.valueOf() - (anchor.getUTCDay() === 0 ? dayMs : 0);
@@ -41,11 +43,12 @@ export async function listSchedules(user) {
         end:weekend ? rule.weekend_end : hours?.end ?? rule.end,recurring:true});
     }
   }
-  return schedules.sort((a,b) => a.day.localeCompare(b.day)||a.owner.localeCompare(b.owner));
+  return schedules.filter(item=>!active || active.has(item.owner)).sort((a,b) => a.day.localeCompare(b.day)||a.owner.localeCompare(b.owner));
 }
 
 export async function listRecurring() {
-  const rules = await db.all('SELECT * FROM recurring ORDER BY owner');
+  const active = new Set(await listTeam());
+  const rules = (await db.all('SELECT * FROM recurring ORDER BY owner')).filter(rule=>active.has(rule.owner));
   return Promise.all(rules.map(async rule => ({...rule,times:await timesFor(rule.owner)})));
 }
 

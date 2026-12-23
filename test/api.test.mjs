@@ -283,3 +283,44 @@ test('Compatibilidad antes de la migración de roles de PostgreSQL',async t=>{
   assert.ok((await admin('accounts')).some(a=>a.name===account.name && a.role==='personal'));
   await admin('schedules',{owner:account.name,day:'2030-01-02',start:'09:00',end:'17:00'});
 });
+
+test('Baja de empleados con revocación de sesiones y conservación del historial',async()=>{
+  const admin=client(), supervisor=client(), employee=client(), second=client();
+  const boss={name:'Jefatura de prueba',role:'supervision',password:randomUUID()};
+  const worker={name:'Empleado temporal',password:randomUUID()};
+  const target={name:worker.name};
+  await admin('login',{name:'Admin',password:process.env.MARCACION_ADMIN});
+  await admin('accounts',boss,201);
+  await supervisor('login',boss);
+  await supervisor('team',worker,201);
+  await employee('login',worker);
+  await second('login',worker);
+  const id=randomUUID();
+  await employee('marks',{id,kind:'Entrada',reason:'Prueba sin foto',captured:new Date().toISOString()},201);
+  const hours={owner:worker.name,day:'2030-03-22',start:'08:00',end:'17:00'};
+  await supervisor('schedules',hours);
+  await employee('team/delete',target,403);
+  for(const name of ['Equipo','Admin','Ivania',boss.name]) {
+    await supervisor('team/delete',{name},403);
+  }
+  await admin('team/delete',{name:boss.name,role:'personal'},403);
+  await supervisor('team/delete',target);
+  await supervisor('team/delete',target,404);
+  await employee('me',undefined,401);
+  await second('marks',undefined,401);
+  await employee('login',worker,401);
+  await admin('accounts',worker,409);
+  assert.ok(!(await admin('accounts')).some(a=>a.name===worker.name));
+  assert.ok(!(await supervisor('team')).includes(worker.name));
+  assert.ok(!(await supervisor('schedules')).some(s=>s.owner===worker.name));
+  await supervisor('schedules',hours,400);
+  assert.ok((await supervisor('marks')).some(m=>m.id===id));
+  const audit=(await admin('audit')).filter(e=>e.action==='Eliminación de empleado' && e.target===worker.name);
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].actor,boss.name);
+  const {db}=await import('../models/connection.mjs');
+  assert.ok(await db.get('SELECT 1 FROM schedules WHERE owner=?',worker.name));
+  assert.deepEqual({...await db.get('SELECT salt,hash FROM staff WHERE name=?',worker.name)},{salt:'',hash:''});
+  await supervisor('team',{...worker,name:'Baja por Admin'},201);
+  await admin('team/delete',{name:'Baja por Admin'});
+});

@@ -11,6 +11,11 @@ let user, stream, selfie, queued, marks = [], schedules = [], team = [], recurri
 async function api(path, data) {
   const response = await fetch('/api/'+path, data === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const result = await response.json();
+  if (response.status===401 && user && path!=='login') {
+    stopCamera();
+    location.reload();
+    throw new Error('Sesión finalizada.');
+  }
   if (!response.ok) throw new Error(result.message || 'No se pudo completar la solicitud.');
   return result;
 }
@@ -79,6 +84,7 @@ function renderTeam() {
   const today = day(Date.now());
   const rows = people.map(({name,role})=>{
     const employee = role==='personal';
+    const removable = employee && !['equipo','ivania','admin'].includes(name.toLowerCase());
     const next = employee && schedules.find(s=>s.owner===name && s.day>=today);
     const hours = next ? shiftHours(next)+'<small> '+formatShiftDate(next.day)+'</small>'
       : employee ? 'Sin jornada próxima' : '—';
@@ -86,7 +92,8 @@ function renderTeam() {
       <td><div class="person"><span class="avatar">${esc(initials(name))}</span>${esc(name)}</div></td>
       <td><span class="pill ${employee?'':'blue'}">${roleLabels[role]}</span></td>
       <td>${hours}</td>
-      <td>${employee?`<button class="secondary" data-schedule-owner="${esc(name)}">Editar horario</button>`:''}</td>
+      <td>${employee?`<button class="secondary" data-schedule-owner="${esc(name)}">Editar horario</button>`:''}
+        ${removable?`<button type="button" class="secondary remove-employee" data-remove-employee="${esc(name)}">Eliminar empleado</button>`:''}</td>
     </tr>`;
   }).join('');
   const add = '<button class="primary" id="addPerson">＋ '+(admin?'Crear usuario':'Agregar empleado')+'</button>';
@@ -100,6 +107,20 @@ function renderTeam() {
         <tbody id="teamRows">${rows}</tbody></table></div>
     </section>`);
   $('addPerson').onclick=showUserForm;
+  document.querySelectorAll('[data-remove-employee]').forEach(button=>{
+    button.onclick=()=>{
+      const name=button.dataset.removeEmployee;
+      if (!confirm('¿Eliminar la cuenta de '+name+'? Perderá el acceso y saldrá del equipo. Se conservarán sus marcas, horarios y auditoría. El nombre quedará reservado.')) return;
+      execute(async()=>{
+        button.disabled=true;
+        try {
+          await api('team/delete',{name});
+          await refresh();
+          notice('Cuenta eliminada: '+name);
+        } finally { button.disabled=false; }
+      });
+    };
+  });
   $('teamSearch').oninput=()=>{
     const query=$('teamSearch').value.toLocaleLowerCase();
     document.querySelectorAll('#teamRows tr').forEach(row=>row.hidden=!row.textContent.toLocaleLowerCase().includes(query));

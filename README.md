@@ -45,3 +45,7 @@ En el servidor, la cuenta se activa mediante MARCACION_ADMIN. Configurá un secr
 El archivo render.yaml solicita a Render generar el secreto mediante generateValue cuando se sincroniza el Blueprint. Para servicios configurados manualmente, agregá MARCACION_ADMIN en Environment y volvé a desplegar. No copies el secreto en el repositorio.
 
 Para habilitar nuevas cuentas de supervisión en PostgreSQL, ejecutá migracion-roles.sql con el propietario de la tabla staff. Las cuentas de personal existentes conservan su acceso de empleado. SQLite se actualiza al iniciar.
+
+## Eliminación de empleados
+
+En Personal y jornadas, Admin y los supervisores pueden eliminar cuentas individuales de empleados tras confirmar el nombre. Se borran las credenciales y se bloquea el acceso de todas sus sesiones desde la siguiente petición. La cuenta sale de los listados activos y conserva su nombre reservado para evitar la reasignación de datos. Las marcas, el historial de horarios y la auditoría se conservan según sus plazos de retención. Las cuentas de supervisión y las cuentas integradas Equipo, Ivania y Admin están protegidas.
