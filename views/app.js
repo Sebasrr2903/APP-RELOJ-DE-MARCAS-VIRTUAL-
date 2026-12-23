@@ -138,7 +138,7 @@ function markNetwork(mark) {
   if (!canSupervise(user)) return '';
   const address = mark.markIp
     ? esc(mark.markIp) + (mark.ipSource ? ' · ' + esc(mark.ipSource) : '')
-    : mark.ipSource ? 'Origen sin confirmar' : 'Sin registro de IP disponible';
+    : esc(mark.ipSource || 'Sin registro de IP disponible');
   return '<p style="overflow-wrap:anywhere"><strong>IP de la marcación:</strong> ' + address + '</p>';
 }
 

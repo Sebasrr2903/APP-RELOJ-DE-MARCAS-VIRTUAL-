@@ -15,6 +15,8 @@ La base local del piloto queda en SQLite. Supabase comienza con un esquema nuevo
 
 Antes de publicar, ejecutar de nuevo supabase-schema.sql y conceder al rol de la aplicación SELECT, INSERT y DELETE en marcacion_campo.audit_log y USAGE en la secuencia marcacion_campo.audit_log_id_seq.
 
-En conexión directa se usa la IP del socket. Con RENDER=true, el servicio debe recibir el tráfico únicamente por el ingreso de Render. Se lee X-Forwarded-For desde la derecha y se omite un salto final si pertenece a los rangos de Cloudflare. Si viene CF-Connecting-IP, debe coincidir. Si faltan datos fiables, se conserva la marca con origen sin confirmar. La IP identifica una conexión compartible, no acredita identidad ni ubicación.
+En conexión directa se usa la IP del socket. Con RENDER=true, el servicio debe recibir el tráfico únicamente por el ingreso de Render. Se lee X-Forwarded-For desde la derecha y se omiten las direcciones internas finales de los proxies y luego un salto de Cloudflare si está presente. Si viene CF-Connecting-IP, debe coincidir. Si faltan datos fiables, se conserva la marca con origen sin confirmar. La IP identifica una conexión compartible, no acredita identidad ni ubicación.
 
 Probar una entrada y una salida desde dos conexiones conocidas y revisar sus direcciones en Auditoría y seguridad. Los registros históricos sin IP no se modifican. Revisar periódicamente las redes de Cloudflare en https://www.cloudflare.com/ips-v4 y https://www.cloudflare.com/ips-v6. Referencia de Render https://render.com/articles/how-render-handles-ddos-attacks
+
+Para probar la detección de la conexión actual, abrir /api/connection-status. El resultado indica si se detectó una IP y el origen o motivo de descarte. No incluye la dirección ni recupera datos de otras solicitudes.

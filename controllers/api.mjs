@@ -23,6 +23,10 @@ async function body(req) {
 
 export async function handleApi(req,res,path,json) {
   const info = requestInfo(req);
+  // Comprobación de la solicitud actual. No devuelve la IP ni genera una marca.
+  if (req.method==='GET' && path==='/api/connection-status') {
+    return json(200,{detected:Boolean(info.ip),source:info.source});
+  }
   const cookie = req.headers.cookie?.match(/(?:^|;\s*)marcacion=([a-f0-9]+)/)?.[1];
   const session = sessions.get(cookie);
   const user = session?.expires > Date.now() ? session.user : undefined;

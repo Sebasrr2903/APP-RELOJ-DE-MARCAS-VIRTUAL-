@@ -47,25 +47,30 @@ const reserved=ranges([
   '::/3','4000::/2','8000::/1','2001:db8::/32','3fff::/20'
 ]);
 
+const internal=ranges(['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','fc00::/7']);
+
 function renderAddress(headers) {
+  const unknown=reason=>({ip:null,source:'Origen sin confirmar · '+reason});
   const forwarded=headers['x-forwarded-for'];
-  if (typeof forwarded!=='string') return null;
-  // Trust the Render ingress only. Never select an arbitrary leftmost value.
+  if (typeof forwarded!=='string' || !forwarded.trim()) return unknown('Falta X-Forwarded-For');
+  // Stop at the nearest non-infrastructure hop. Never trust the leftmost entry by default.
   const hops=forwarded.split(',');
   let candidate=normalize(hops.pop());
-  if (candidate && cloudflare(candidate)) candidate=normalize(hops.pop());
-  if (!candidate || reserved(candidate) || cloudflare(candidate)) return null;
+  while (candidate && internal(candidate)) candidate=normalize(hops.pop());
+  const viaEdge=candidate && cloudflare(candidate);
+  if (viaEdge) candidate=normalize(hops.pop());
   const edge=headers['cf-connecting-ip'];
-  if (edge!==undefined && normalize(edge)!==candidate) return null;
-  return candidate;
+  if (!candidate) return unknown('Cadena incompleta');
+  if (reserved(candidate) || cloudflare(candidate)) return unknown('Dirección de red reservada o proxy');
+  if (edge!==undefined && normalize(edge)!==candidate) return unknown('Cabeceras distintas');
+  return {ip:candidate,source:'Render · X-Forwarded-For'};
 }
 
 export function requestInfo(req, render = process.env.RENDER === 'true') {
   let ip = normalize(req.socket.remoteAddress);
   let source = 'Directa';
   if (render) {
-    ip = renderAddress(req.headers);
-    source = ip ? 'Render · X-Forwarded-For' : 'Origen sin confirmar';
+    ({ip,source}=renderAddress(req.headers));
   }
   const ua = req.headers['user-agent'] || '';
   const browser = /Edg[A-Za-z]*\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera'

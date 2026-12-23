@@ -355,3 +355,23 @@ test('Render guarda la IP de cada marca y conserva la primera en reintentos',asy
   assert.ok((await admin('audit')).find(e=>e.mark===exit.id).alerts.includes('Cambio de IP en jornada'));
   assert.ok((await wifi('marks')).every(m=>!('markIp' in m)));
 });
+
+test('Render omite proxies internos al final y no publica la dirección en el diagnóstico',async t=>{
+  const before=process.env.RENDER;
+  process.env.RENDER='true';
+  t.after(()=>{process.env.RENDER=before;});
+  const {requestInfo}=await import('../controllers/auditController.mjs');
+  const headers={'x-forwarded-for':'1.1.1.1, 8.8.8.8, 104.16.0.1, 172.31.2.8, 10.1.2.3',
+    'cf-connecting-ip':'8.8.8.8'};
+  const req={headers,socket:{}};
+  assert.equal(requestInfo(req).ip,'8.8.8.8');
+  const status=await (await fetch(base+'/api/connection-status',{headers})).json();
+  assert.deepEqual(status,{detected:true,source:'Render · X-Forwarded-For'});
+  headers['cf-connecting-ip']='1.1.1.1';
+  assert.equal(requestInfo(req).ip,null);
+  delete headers['cf-connecting-ip'];
+  headers['x-forwarded-for']='2001:4860:4860::8888, 2606:4700::1, fd00::1';
+  assert.equal(requestInfo(req).ip,'2001:4860:4860::8888');
+  headers['x-forwarded-for']='1.1.1.1, inválida, 10.0.0.3';
+  assert.equal(requestInfo(req).ip,null);
+});
