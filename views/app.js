@@ -8,8 +8,23 @@ const dayName = value => new Intl.DateTimeFormat('es-CR',{weekday:'short',timeZo
 const notice = message => { $('notice').innerHTML = message ? `<div class="notice"><span>⚠</span><div>${esc(message)}</div></div>` : ''; };
 let user, stream, selfie, queued, marks = [], schedules = [], team = [], recurring = [], view = 'dashboard';
 
+let clockTimer, serverTime;
+const officialClock = new Intl.DateTimeFormat('es-CR',{timeZone:zone,dateStyle:'medium',timeStyle:'medium'});
+function showClock() {
+  clearInterval(clockTimer);
+  const clock=$('officialClock');
+  if (!clock || !serverTime) return;
+  function tick() {
+    clock.textContent=officialClock.format(serverTime.value+performance.now()-serverTime.start);
+  }
+  tick();
+  clockTimer=setInterval(tick,1000);
+}
+
 async function api(path, data) {
   const response = await fetch('/api/'+path, data === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const date=Date.parse(response.headers.get('Date'));
+  if (Number.isFinite(date)) serverTime={value:date,start:performance.now()};
   const result = await response.json();
   if (response.status===401 && user && path!=='login') {
     stopCamera();
@@ -38,11 +53,11 @@ async function enter(account) {
   $('loginScreen').hidden = true; $('app').hidden = false;
   $('profileName').textContent = account.name; $('profileAvatar').textContent = initials(account.name);
   $('profileRole').textContent = roleLabels[account.role];
-  if (!supervisor) { $('supervisorViews').hidden = true; $('personalView').hidden = false; await refresh(); renderPersonal(); }
+  if (!supervisor) { $('supervisorViews').hidden = true; $('personalView').hidden = false; await refresh(); }
   else { $('supervisorViews').hidden = false; $('personalView').hidden = true; await refresh(); }
 }
 $('login').onsubmit = event => { event.preventDefault(); $('loginNotice').textContent = ''; execute(async () => { const account = await api('login',Object.fromEntries(new FormData(event.target))); event.target.reset(); await enter(account); }); };
-$('logout').onclick = () => execute(async () => { stopCamera(); await api('logout',{}); location.reload(); });
+$('logout').onclick = () => execute(async () => { stopCamera(); if(typeof stopReminders==='function') stopReminders(); await api('logout',{}); location.reload(); });
 $('nav').onclick = event => { const button = event.target.closest('button[data-view]'); if (!button || !canSupervise(user)) return; setView(button.dataset.view); };
 function setView(next) { view = next; document.querySelectorAll('#nav button').forEach(button => button.classList.toggle('active',button.dataset.view===next)); const labels={audit:'Auditoría y seguridad',dashboard:'Resumen',team:'Personal y jornadas',schedule:'Horarios',clarifications:'Aclaraciones'}; $('crumb').textContent=labels[next]; renderSupervisor(); }
 
@@ -68,13 +83,13 @@ function renderSupervisor() {
 function pageHead(title,subtitle,action='') { return `<div class="page-head"><div><h1>${title}</h1><p>${subtitle}</p></div>${action}</div>`; }
 function stats() {
   const pending=marks.filter(mark=>mark.status==='Pendiente de revisión').length, approved=marks.filter(mark=>mark.status==='Aprobada').length;
-  return `<div class="grid stats"><div class="stat"><div class="stat-head">Personal del equipo <span class="stat-icon">♧</span></div><strong>${String(Math.max(team.length,1)).padStart(2,'0')}</strong><small>Personas activas</small></div><div class="stat"><div class="stat-head">Con marca hoy <span class="stat-icon">♙</span></div><strong>${String(new Set(marks.filter(mark=>day(mark.captured)===day(new Date())).map(mark=>mark.owner)).size).padStart(2,'0')}</strong><small>Registros recibidos</small></div><div class="stat"><div class="stat-head">Pendientes de revisión <span class="stat-icon">◷</span></div><strong>${String(pending).padStart(2,'0')}</strong><small>Requieren tu atención</small></div><div class="stat"><div class="stat-head">Marcas aprobadas <span class="stat-icon">✓</span></div><strong>${String(approved).padStart(2,'0')}</strong><small>Entradas y salidas individuales</small></div></div>`;
+  return `<div class="grid stats"><div class="stat"><div class="stat-head">Personal del equipo <span class="stat-icon">♧</span></div><strong>${String(Math.max(team.length,1)).padStart(2,'0')}</strong><small>Personas activas</small></div><div class="stat"><div class="stat-head">Con marca hoy <span class="stat-icon">♙</span></div><strong>${String(new Set(marks.filter(mark=>day(mark.received)===day(new Date())).map(mark=>mark.owner)).size).padStart(2,'0')}</strong><small>Registros recibidos</small></div><div class="stat"><div class="stat-head">Pendientes de revisión <span class="stat-icon">◷</span></div><strong>${String(pending).padStart(2,'0')}</strong><small>Requieren tu atención</small></div><div class="stat"><div class="stat-head">Marcas aprobadas <span class="stat-icon">✓</span></div><strong>${String(approved).padStart(2,'0')}</strong><small>Entradas y salidas individuales</small></div></div>`;
 }
 function renderDashboard() {
-  setHTML('dashboardView',pageHead('Resumen de asistencia','Personal de America Service asignado a Claro.','<button class="primary" data-view-action="team">＋ Agregar personal</button>')+stats()+`<div class="notice"><span>🛡</span><div><strong>Revisión manual</strong><p>La ubicación del navegador es una referencia. Revisá la evidencia de cada entrada y salida antes de aprobar, pedir aclaración o rechazar.</p></div></div><section class="panel"><div class="panel-head"><h2>Marcas del equipo <span class="pill blue">${marks.length} registros</span></h2><button class="secondary" id="dashboardRefresh">↻ Actualizar</button></div><div class="panel-body"><div class="toolbar"><input id="dashSearch" placeholder="⌕ Buscar lugar o cliente..."/><select id="dashStatus"><option value="">Todos los estados</option><option>Pendiente de revisión</option><option>Requiere aclaración</option><option>Aprobada</option><option>Rechazada</option></select></div></div><div id="dashMarks">${renderMarkList(marks)}</div></section>`);
+  setHTML('dashboardView',pageHead('Resumen de asistencia','Personal de America Service asignado a Claro.','<button class="primary" data-view-action="team">＋ Agregar personal</button>')+stats()+`<div class="notice"><span>🛡</span><div><strong>Revisión manual</strong><p>La ubicación del navegador es una referencia. Revisá la evidencia de cada entrada y salida antes de aprobar, pedir aclaración o rechazar.</p></div></div><section class="panel"><div class="panel-head"><h2>Marcas del equipo <span class="pill blue">${marks.length} registros</span></h2><button class="secondary" id="dashboardRefresh">↻ Actualizar</button></div><div class="panel-body"><div class="toolbar"><input id="dashSearch" placeholder="⌕ Buscar persona, lugar o equipo..."/><select id="dashStatus"><option value="">Todos los estados</option><option>Pendiente de revisión</option><option>Requiere aclaración</option><option>Aprobada</option><option>Rechazada</option></select></div></div><div id="dashMarks">${renderMarkList(marks)}</div></section>`);
   $('dashboardRefresh').onclick=()=>execute(refresh); $('dashSearch').oninput=filterDashboard; $('dashStatus').onchange=filterDashboard; document.querySelector('[data-view-action]')?.addEventListener('click',()=>{setView('team');showUserForm();}); bindMarkActions();
 }
-function filterDashboard(){const search=$('dashSearch').value.toLocaleLowerCase();const status=$('dashStatus').value;setHTML('dashMarks',renderMarkList(marks.filter(mark=>(!search||`${mark.owner} ${mark.site}`.toLocaleLowerCase().includes(search))&&(!status||mark.status===status))));bindMarkActions();}
+function filterDashboard(){const search=$('dashSearch').value.toLocaleLowerCase();const status=$('dashStatus').value;setHTML('dashMarks',renderMarkList(marks.filter(mark=>(!search||`${mark.owner} ${mark.site} ${mark.equipment?.host||''}`.toLocaleLowerCase().includes(search))&&(!status||mark.status===status))));bindMarkActions();}
 const roleLabels = {personal:'Empleado',supervision:'Supervisor',admin:'Administrador'};
 let accounts = [];
 
@@ -134,6 +149,65 @@ function renderTeam() {
 
 function renderClarifications(){const list=marks.filter(mark=>mark.status==='Requiere aclaración');setHTML('clarificationsView',pageHead('Aclaraciones','Solicitudes pendientes y respuestas del personal.')+`<section class="panel"><div class="panel-head"><h2>Solicitudes abiertas <span class="pill pending">${list.length}</span></h2></div><div>${list.length?renderMarkList(list):empty('No hay aclaraciones pendientes.')}</div></section>`);bindMarkActions();}
 function renderMarkList(list){return list.length?list.map(renderMark).join(''):empty('No hay marcas para mostrar.');}
+function equipmentDetails(card) {
+  if (!card || !canSupervise(user)) return '';
+  return `<div class="equipment-data"><strong>Equipo Windows · ${esc(card.host)}</strong>
+    <div>${esc(card.model)} · ${esc(card.system)}</div>
+    <div>IPv4 privada: ${esc(card.lan||'No incluida')}</div>
+    <small>Datos aportados por el empleado · Sin verificación del equipo físico</small></div>`;
+}
+
+function equipmentPanel() {
+  return `<details class="equipment-panel"><summary>Adjuntar equipo Windows (opcional)</summary>
+    <p>Abrí Equipo America Service y arrastrá la ficha aquí o usá «Copiar ficha» y pegala con Ctrl+V.</p>
+    <input id="pcDrop" aria-label="Pegar o soltar ficha de Windows" placeholder="Soltá o pegá la ficha aquí" autocomplete="off">
+    <p id="pcPreview" role="status"></p>
+    <button type="button" id="pcClear" class="secondary" hidden>Quitar ficha</button>
+    <p>Al enviar, supervisión y administración podrán consultar estos datos durante 90 días. La ficha vence en 10 minutos.</p>
+  </details>`;
+}
+
+function bindEquipment() {
+  let card=null;
+  const field=$('pcDrop'), preview=$('pcPreview'), clear=$('pcClear');
+  function reset(message='') {
+    card=null;
+    if (queued) delete queued.equipment;
+    field.value='';
+    preview.textContent=message;
+    clear.hidden=true;
+  }
+  function attach(text) {
+    if ($('send').disabled) return;
+    reset();
+    try {
+      if (!text.startsWith('AS-PC/1 ') || text.length>1024) throw new Error();
+      const {host,model,system,lan,issued}=JSON.parse(text.slice(8));
+      if (![host,model,system,issued].every(v=>typeof v==='string' && v.trim())
+          || (lan!==null && typeof lan!=='string')) throw new Error();
+      const age=Date.now()-Date.parse(issued);
+      if (!Number.isFinite(age) || age>600000 || age< -120000) {
+        reset('Revisá el reloj de Windows y generá una ficha nueva.');
+        return;
+      }
+      card={host,model,system,lan,issued};
+      if (queued) queued.equipment=card;
+      preview.textContent='Equipo adjunto · '+host+' · '+model+' · '+system+' · IPv4 privada: '+(lan||'No incluida');
+      clear.hidden=false;
+    } catch { reset('La ficha no es válida. Arrastrala de nuevo desde el agente.'); }
+  }
+  field.onpaste=event=>{event.preventDefault();attach(event.clipboardData.getData('text/plain'));};
+  field.ondragover=event=>{event.preventDefault();event.dataTransfer.dropEffect='copy';};
+  field.ondrop=event=>{event.preventDefault();attach(event.dataTransfer.getData('text/plain'));};
+  field.onbeforeinput=event=>event.preventDefault();
+  clear.onclick=()=>{if (!$('send').disabled) reset();};
+  if (queued?.equipment) {
+    field.closest('details').open=true;
+    attach('AS-PC/1 '+JSON.stringify(queued.equipment));
+  }
+  return ()=>card;
+}
+
 function markNetwork(mark) {
   if (!canSupervise(user)) return '';
   const address = mark.markIp
@@ -142,7 +216,7 @@ function markNetwork(mark) {
   return '<p style="overflow-wrap:anywhere"><strong>IP de la marcación:</strong> ' + address + '</p>';
 }
 
-function renderMark(mark){const gps=mark.lat!==null&&mark.lon!==null;return `<article class="mark" data-mark="${esc(mark.id)}"><div class="mark-top"><div><h3>${esc(mark.owner)} · ${esc(mark.kind)}</h3><p>Recepción · ${esc(dateLabel(mark.received))} · ${esc(mark.device)}</p></div>${statusPill(mark.status)}</div><p><strong>Hora informada:</strong> ${esc(dateLabel(mark.captured))}</p>${markNetwork(mark)}${mark.site?`<p><strong>Lugar:</strong> ${esc(mark.site)}</p>`:''}${mark.reason?`<p><strong>Motivo de incidencia:</strong> ${esc(mark.reason)}</p>`:''}<p>${gps?`Coordenadas: ${esc(mark.lat)}, ${esc(mark.lon)} · Precisión aproximada: ${Math.round(mark.accuracy)} m <button class="secondary copy-coords" data-coords="${esc(mark.lat+', '+mark.lon)}">Copiar coordenadas</button>`:'Ubicación no disponible'}</p><p class="pill pending">Sin GPS verificable</p>${mark.photo?`<img src="${mark.photo}" alt="Selfie de la marca" style="max-width:180px;display:block;margin-top:12px;border-radius:9px">`:''}<p class="muted">El mapa externo puede estar bloqueado; las coordenadas y el historial se conservan sin depender del mapa.</p>${mark.events.map(event=>`<p class="muted">${esc(event.actor)} · ${esc(event.action)} · ${esc(dateLabel(event.date))}${event.reason?' · '+esc(event.reason):''}</p>`).join('')}${canSupervise(user)&&mark.status==='Pendiente de revisión'?`<div class="mark-actions"><button data-action="Aprobar">Aprobar marca</button><button class="secondary" data-action="Aclarar">Pedir aclaración</button><button class="secondary" data-action="Rechazar">Rechazar</button></div>`:user.role==='personal'&&mark.status==='Requiere aclaración'?`<div class="mark-actions"><button data-action="Responder">Responder aclaración</button></div>`:''}</article>`;}
+function renderMark(mark){const gps=mark.lat!==null&&mark.lon!==null;return `<article class="mark" data-mark="${esc(mark.id)}"><div class="mark-top"><div><h3>${esc(mark.owner)} · ${esc(mark.kind)}</h3><p>Hora oficial · ${esc(officialClock.format(new Date(mark.received)))} · Costa Rica · ${esc(mark.device)}</p></div>${statusPill(mark.status)}</div>${dateLabel(mark.captured)!==dateLabel(mark.received)?'<p>Hora informada anteriormente: '+esc(dateLabel(mark.captured))+'</p>':''}${markNetwork(mark)}${equipmentDetails(mark.equipment)}${mark.site?`<p><strong>Lugar:</strong> ${esc(mark.site)}</p>`:''}${mark.reason?`<p><strong>Motivo de incidencia:</strong> ${esc(mark.reason)}</p>`:''}${mark.observation?`<p><strong>Observación:</strong> ${esc(mark.observation)}</p>`:""}<p>${gps?`Coordenadas: ${esc(mark.lat)}, ${esc(mark.lon)} · Precisión aproximada: ${Math.round(mark.accuracy)} m <button class="secondary copy-coords" data-coords="${esc(mark.lat+', '+mark.lon)}">Copiar coordenadas</button>`:'Ubicación no disponible'}</p><p class="pill pending">Sin GPS verificable</p>${mark.photo?`<img src="${mark.photo}" alt="Selfie de la marca" style="max-width:180px;display:block;margin-top:12px;border-radius:9px">`:''}<p class="muted">El mapa externo puede estar bloqueado; las coordenadas y el historial se conservan sin depender del mapa.</p>${mark.events.map(event=>`<p class="muted">${esc(event.actor)} · ${esc(event.action)} · ${esc(dateLabel(event.date))}${event.reason?' · '+esc(event.reason):''}</p>`).join('')}${canSupervise(user)&&mark.status==='Pendiente de revisión'?`<div class="mark-actions"><button data-action="Aprobar">Aprobar marca</button><button class="secondary" data-action="Aclarar">Pedir aclaración</button><button class="secondary" data-action="Rechazar">Rechazar</button></div>`:user.role==='personal'&&mark.status==='Requiere aclaración'?`<div class="mark-actions"><button data-action="Responder">Responder aclaración</button></div>`:''}</article>`;}
 function bindMarkActions() {
   document.querySelectorAll('.copy-coords').forEach(button=>{
     button.onclick=()=>navigator.clipboard?.writeText(button.dataset.coords).then(()=>notice('Coordenadas copiadas.'));
@@ -155,7 +229,7 @@ function bindMarkActions() {
       const action=button.dataset.action;
       let reason='';
       if (action==='Aprobar') {
-        const details=mark.kind+' de '+mark.owner+' ('+dateLabel(mark.captured)+')';
+        const details=mark.kind+' de '+mark.owner+' ('+dateLabel(mark.received)+')';
         if (!confirm('¿Aprobar la marca sin GPS verificable?\n'+details+'\nLa decisión quedará registrada a tu nombre.')) return;
       } else {
         reason=prompt(action==='Aclarar'?'¿Qué aclaración necesitás?':action==='Rechazar'?'Indicá el motivo del rechazo':'Escribí tu respuesta');
@@ -173,9 +247,20 @@ function bindMarkActions() {
   });
 }
 
-function renderPersonal(){setHTML('personalView',pageHead('Mi jornada','Marcá tu entrada y salida desde celular o laptop.')+personalSchedule()+`<section class="panel capture"><div class="panel-head"><h2>Nueva marca</h2><span class="demo">Demostración</span></div><div class="panel-body"><form id="capture"><div class="row"><label class="field">Movimiento<select name="kind"><option>Entrada</option><option>Salida</option></select></label><label class="field">Lugar o cliente<input name="site" maxlength="120" placeholder="Opcional"></label></div><p><button type="button" class="secondary" id="camera">▣ Abrir cámara frontal</button> <button type="button" class="secondary" id="photo" hidden>Tomar selfie</button></p><video id="preview" autoplay playsinline muted hidden></video><img id="selfie" alt="Selfie capturada" hidden><p class="muted">La ubicación se captura automáticamente al enviar. La ubicación del navegador es una referencia. Supervisión revisará tu marca.</p><details><summary>Solicitar una marca excepcional</summary><label class="field">Explicación<textarea name="reason" maxlength="500" placeholder="Si faltó la cámara, la ubicación o una marca anterior"></textarea></label><label class="field">Hora reportada<input name="reported" type="datetime-local"></label></details><p><button class="primary" id="send">Enviar marca</button></p></form></div></section><section class="panel" style="margin-top:20px"><div class="panel-head"><h2>Mis marcas</h2><button class="secondary" id="personalRefresh">↻ Actualizar</button></div><div id="personalMarks">${renderMarkList(marks)}</div></section>`);bindCapture();bindMarkActions();$('personalRefresh').onclick=()=>execute(refresh);}
+function renderPersonal(){setHTML('personalView',pageHead('Mi jornada','Marcá tu entrada y salida desde celular o laptop.')+'<div id="shiftReminders"></div>'+personalSchedule()+`<section class="panel capture"><div class="panel-head"><h2>Nueva marca</h2><span class="demo">Demostración</span></div><div class="panel-body"><form id="capture"><div class="official-time">Hora de Costa Rica <strong id="officialClock"></strong><small>La fecha y la hora se registran automáticamente cuando el servidor recibe tu marca.</small></div><div class="row"><label class="field">Movimiento<select name="kind"><option>Entrada</option><option>Salida</option></select></label><label class="field">Lugar o cliente<input name="site" maxlength="120" placeholder="Opcional"></label></div>${equipmentPanel()}<p><button type="button" class="secondary" id="camera">▣ Abrir cámara frontal</button> <button type="button" class="secondary" id="photo" hidden>Tomar selfie</button></p><video id="preview" autoplay playsinline muted hidden></video><img id="selfie" alt="Selfie capturada" hidden><p class="muted">La ubicación se captura automáticamente al enviar. La ubicación del navegador es una referencia. Supervisión revisará tu marca.</p><label id="lateOption"><input type="checkbox" name="late"> Reportar llegada tardía</label><p><label class="field">Observación (opcional)<textarea name="observation" rows="2" maxlength="350" placeholder="Agregá un comentario para supervisión"></textarea></label></p><p><button class="primary" id="send">Enviar marca</button></p></form></div></section><section class="panel" style="margin-top:20px"><div class="panel-head"><h2>Mis marcas</h2><button class="secondary" id="personalRefresh">↻ Actualizar</button></div><div id="personalMarks">${renderMarkList(marks)}</div></section>`);showClock();bindCapture();bindMarkActions();if(typeof startReminders==='function') startReminders(user.name);$('personalRefresh').onclick=()=>execute(refresh);}
 function stopCamera(){stream?.getTracks().forEach(track=>track.stop());stream=undefined;const preview=$('preview');if(preview){preview.srcObject=null;preview.hidden=true}$('photo')?.setAttribute('hidden','');}
-function bindCapture(){const capture=$('capture');$('camera').onclick=()=>execute(async()=>{if(!navigator.mediaDevices)throw new Error('La cámara requiere localhost o HTTPS.');stopCamera();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});$('preview').srcObject=stream;$('preview').hidden=false;$('photo').hidden=false;});$('photo').onclick=()=>{const video=$('preview');if(!video.videoWidth)return notice('Esperá a que aparezca la imagen de la cámara.');const canvas=document.createElement('canvas');canvas.width=Math.min(640,video.videoWidth);canvas.height=Math.round(video.videoHeight*canvas.width/video.videoWidth);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);selfie=canvas.toDataURL('image/jpeg',.82);$('selfie').src=selfie;$('selfie').hidden=false;stopCamera();notice('Selfie capturada.');};capture.onsubmit=event=>{event.preventDefault();execute(async()=>{const send=$('send');send.disabled=true;try{if(!queued){const data=Object.fromEntries(new FormData(capture));if(!selfie&&!data.reason.trim())throw new Error('Tomá una selfie o explicá la incidencia.');let coordinates={};try{coordinates=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(({coords})=>resolve({lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy}),reject,{enableHighAccuracy:true,timeout:12000,maximumAge:0}));}catch{}queued={id:crypto.randomUUID(),kind:data.kind,site:data.site,reason:data.reason.trim()||(!coordinates.lat?'El navegador no pudo obtener la ubicación.':''),photo:selfie,captured:data.reported&&data.reason.trim()?data.reported+'-06:00':new Date().toISOString(),device:/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?'Celular':'Laptop',...coordinates};}await api('marks',queued);queued=selfie=undefined;capture.reset();stopCamera();notice('Marca recibida y pendiente de revisión.');await refresh();}finally{send.disabled=false;}});};}
+function bindCapture(){const capture=$('capture');const equipment=bindEquipment();
+  const {kind,late}=capture.elements;
+  kind.onchange=()=>{
+    late.disabled=$('lateOption').hidden=kind.value!=='Entrada';
+    if(late.disabled) late.checked=false;
+  };
+  let cameraFailed=false;
+  $('camera').onclick=()=>execute(async()=>{try{if(!navigator.mediaDevices)throw new Error('La cámara requiere localhost o HTTPS.');stopCamera();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});cameraFailed=false;}catch{cameraFailed=true;throw new Error('No se pudo abrir la cámara. Podés enviar la marca sin selfie para revisión.');}$('preview').srcObject=stream;$('preview').hidden=false;$('photo').hidden=false;});$('photo').onclick=()=>{const video=$('preview');if(!video.videoWidth)return notice('Esperá a que aparezca la imagen de la cámara.');const canvas=document.createElement('canvas');canvas.width=Math.min(640,video.videoWidth);canvas.height=Math.round(video.videoHeight*canvas.width/video.videoWidth);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);selfie=canvas.toDataURL('image/jpeg',.82);$('selfie').src=selfie;$('selfie').hidden=false;stopCamera();notice('Selfie capturada.');};capture.onsubmit=event=>{event.preventDefault();execute(async()=>{const send=$('send');send.disabled=true;$('personalRefresh').disabled=true;try{if(!queued){const data=Object.fromEntries(new FormData(capture));if(!selfie&&!cameraFailed)throw new Error('Tomá una selfie antes de enviar la marca.');let coordinates={};try{coordinates=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(({coords})=>resolve({lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy}),reject,{enableHighAccuracy:true,timeout:12000,maximumAge:0}));}catch{}queued={id:crypto.randomUUID(),equipment:equipment(),kind:data.kind,site:data.site,observation:data.observation.trim(),reason:[
+  data.kind==='Entrada' && data.late && 'Llegada tardía reportada por el colaborador.',
+  !selfie && 'Cámara no disponible.',
+  !Number.isFinite(coordinates.lat) && 'El navegador no pudo obtener la ubicación.'
+].filter(Boolean).join(' '),photo:selfie,device:/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?'Celular':'Laptop',...coordinates};}if(queued.equipment && Date.now()-Date.parse(queued.equipment.issued)>600000) throw new Error('Ficha vencida. Volvé a arrastrarla o quitá la ficha.');const sentId=queued.id;await api('marks',queued);queued=selfie=undefined;capture.reset();kind.onchange();cameraFailed=false;stopCamera();notice('Marca recibida y pendiente de revisión.');await refresh();const saved=marks.find(m=>m.id===sentId);if(saved)notice(saved.kind+' registrada · '+officialClock.format(new Date(saved.received))+' · Costa Rica. Pendiente de revisión.');}finally{send.disabled=false;$('personalRefresh').disabled=false;}});};}
 
 function showUserForm() {
   const admin=user.role==='admin';

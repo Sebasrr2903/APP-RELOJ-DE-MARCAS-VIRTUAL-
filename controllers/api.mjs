@@ -1,3 +1,4 @@
+import { employeeReminders } from '../models/reminders.mjs';
 import { randomBytes } from 'node:crypto';
 import { fail } from '../models/errors.mjs';
 import { canSupervise, authenticate, listTeam, listAccounts, createUser, removeEmployee, sessionActive } from '../models/users.mjs';
@@ -22,6 +23,7 @@ async function body(req) {
 }
 
 export async function handleApi(req,res,path,json) {
+  const receivedAt = new Date().toISOString();
   const info = requestInfo(req);
   // Comprobación de la solicitud actual. No devuelve la IP ni genera una marca.
   if (req.method==='GET' && path==='/api/connection-status') {
@@ -65,6 +67,10 @@ export async function handleApi(req,res,path,json) {
   const supervisor = canSupervise(user);
 
   const route = req.method + ' ' + path;
+  if (route === 'GET /api/reminders') {
+    if (user.role!=='personal') throw fail(403,'Solo para empleados.');
+    return json(200,await employeeReminders(user));
+  }
   if (route === 'GET /api/audit') return json(200,await auditHistory(user));
   if (route === 'POST /api/team/delete') {
     await removeEmployee(await body(req),user,info);
@@ -92,7 +98,7 @@ export async function handleApi(req,res,path,json) {
         return json(200,{});
     }
   } else if (route === 'POST /api/marks') {
-    const created = await createMark(user,await body(req),info);
+    const created = await createMark(user,await body(req),info,receivedAt);
     return json(created ? 201 : 200,{});
   }
 

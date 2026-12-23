@@ -197,3 +197,14 @@ input,select,textarea{accent-color:var(--ink);min-width:0}
 
 .table .remove-employee{color:#a51225;border-color:#e9bbc2;margin:4px 0}
 .table .remove-employee:hover{background:#fff1f3}
+
+.equipment-panel,.equipment-data{padding:14px;margin:14px 0;border-radius:10px;background:#eff5ff;overflow-wrap:anywhere;line-height:1.45}
+.equipment-panel summary{color:var(--ink);font-weight:700;cursor:pointer}
+.equipment-panel input{width:100%;padding:14px;border:2px dashed #7594b8;border-radius:8px;background:white}
+.equipment-panel p,.equipment-data small{color:var(--muted);font-size:13px}
+.equipment-data strong{color:var(--ink)}
+#pcPreview:not(:empty){font-weight:700;color:var(--ink)}
+
+.official-time{background:#eef5ff;color:var(--ink);padding:14px 16px;margin-bottom:18px;border-radius:10px}
+.official-time strong{display:block;font-size:20px;font-variant-numeric:tabular-nums;margin:4px 0}
+.official-time small{color:var(--muted)}

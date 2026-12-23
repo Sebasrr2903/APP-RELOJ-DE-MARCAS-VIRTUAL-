@@ -375,3 +375,100 @@ test('Render omite proxies internos al final y no publica la dirección en el di
   headers['x-forwarded-for']='1.1.1.1, inválida, 10.0.0.3';
   assert.equal(requestInfo(req).ip,null);
 });
+
+test('Ficha Windows opcional, privada, con caducidad y cambio de equipo',async()=>{
+  const employee=client(), supervisor=client(), admin=client();
+  await employee('login',{name:'Equipo',password:'personal-test'});
+  await supervisor('login',{name:'Ivania',password:'supervisor-test'});
+  await admin('login',{name:'Admin',password:process.env.MARCACION_ADMIN});
+  const now=new Date().toISOString();
+  const card={host:'PC-PRUEBA-01',model:'PC de prueba',system:'Windows 11',lan:'192.168.2.105',issued:now};
+  const entry={id:randomUUID(),device:'Laptop',kind:'Entrada',reason:'Prueba de ficha',captured:now};
+  for(const bad of [{host:'<b>'},{lan:'8.8.8.8'},{lan:'192.168.1.999'},{issued:'2021-01-01T00:00:00Z'}]){
+    await employee('marks',{...entry,equipment:{...card,...bad}},400);
+  }
+  await employee('marks',{...entry,equipment:{...card,serial:'ignorar'}},201);
+  const other={...card,host:'PC-PRUEBA-02',lan:null};
+  await employee('marks',{...entry,equipment:other},200);
+  const exit={...entry,id:randomUUID(),kind:'Salida',equipment:other};
+  await employee('marks',exit,201);
+  const personal=(await employee('marks')).find(m=>m.id===entry.id);
+  assert.ok(!('equipment' in personal) && !('equipmentData' in personal));
+  for(const reader of [supervisor,admin]){
+    const marks=await reader('marks');
+    assert.deepEqual(marks.find(m=>m.id===entry.id).equipment,card);
+    assert.deepEqual(marks.find(m=>m.id===exit.id).equipment,other);
+    const event=(await reader('audit')).find(e=>e.mark===exit.id);
+    assert.ok(event.alerts.includes('Cambio de nombre de equipo'));
+    assert.deepEqual(event.equipment,other);
+  }
+  const {db}=await import('../models/connection.mjs');
+  await db.run("UPDATE audit_log SET occurred='2000-01-01T00:00:00.000Z' WHERE mark=?",entry.id);
+  assert.equal((await supervisor('marks')).find(m=>m.id===entry.id).equipment,null);
+});
+
+test('Recordatorios de entrada y salida con hora de Costa Rica y jornadas nocturnas',async()=>{
+  const {reminderPlan}=await import('../models/reminders.mjs');
+  const morning={day:'2026-12-23',start:'08:00',end:'17:00'};
+  const night={...morning,start:'22:00',end:'06:00'};
+  const time=value=>Date.parse('2026-12-'+value+':00-06:00');
+  const plan=reminderPlan([morning],[],time('23T07:55'));
+  assert.deepEqual(plan.events.map(e=>e.kind),['Entrada','Salida']);
+  assert.equal(plan.events[0].begin,plan.now);
+  assert.equal(plan.events[1].begin,time('23T16:55'));
+  const marked=[{kind:'Entrada',captured:new Date(time('23T07:52')).toISOString()}];
+  assert.deepEqual(reminderPlan([morning],marked,plan.now).events.map(e=>e.kind),['Salida']);
+  marked.push({kind:'Salida',captured:new Date(time('23T16:52')).toISOString()});
+  assert.equal(reminderPlan([morning],marked,time('23T16:55')).events.length,0);
+  const late=reminderPlan([night],marked,time('24T05:55'));
+  assert.equal(late.events.length,1);
+  assert.equal(late.events[0].begin,late.now);
+  assert.equal(late.events[0].time,time('24T06:00'));
+  assert.equal(reminderPlan([],[],plan.now).events.length,0);
+  const {readFileSync}=await import('node:fs');
+  const {runInNewContext}=await import('node:vm');
+  const calendar=runInNewContext(readFileSync(new URL('../views/reminders.js',import.meta.url),'utf8')+'\nreminderCalendar(plan)',{plan});
+  assert.match(calendar,/DTSTART:20261223T140000Z/);
+  assert.match(calendar,/DTSTART:20261223T230000Z/);
+  assert.equal(calendar.match(/TRIGGER:-PT5M/g).length,2);
+  assert.ok(calendar.endsWith('END:VCALENDAR\r\n'));
+});
+
+test('Solo el empleado puede consultar sus propios recordatorios',async()=>{
+  const supervisor=client(),person=client();
+  await person('reminders',undefined,401);
+  await supervisor('login',{name:'Ivania',password:'supervisor-test'});
+  await supervisor('reminders',undefined,403);
+  const account={name:'Turno recordatorios',password:randomUUID()};
+  await supervisor('team',account,201);
+  await person('login',account);
+  assert.deepEqual((await person('reminders')).events,[]);
+  const day=new Date(Date.now()+18*3600000).toISOString().slice(0,10);
+  await supervisor('schedules',{day,owner:account.name,start:'08:00',end:'17:00'});
+  const result=await person('reminders');
+  assert.deepEqual(result.events.map(e=>e.kind),['Entrada','Salida']);
+  assert.ok(result.events.every(e=>!('owner' in e)));
+  for(const path of ['/reminders.js','/notification-worker.js']) assert.equal((await fetch(base+path)).status,200);
+});
+
+test('La hora oficial se asigna en el servidor, incluso ante una excepción o un reintento',async()=>{
+  const person=client(), supervisor=client();
+  await person('login',{name:'Equipo',password:'personal-test'});
+  await supervisor('login',{name:'Ivania',password:'supervisor-test'});
+  for(const data of [
+    {kind:'Entrada',photo:'data:image/jpeg;base64,YQ==',lat:9.93,lon:-84,accuracy:10},
+    {kind:'Salida',reason:'Sin cámara',captured:'2001-01-01T00:00:00Z',reported:'2030-01-01T10:00',received:'2030-01-01T00:00:00Z'}
+  ]) {
+    const id=randomUUID(), before=Date.now();
+    await person('marks',{id,...data},201);
+    const after=Date.now();
+    await person('marks',{id,...data,captured:'inválida'},200);
+    const mark=(await person('marks')).find(m=>m.id===id);
+    assert.equal(mark.captured,mark.received);
+    assert.ok(Date.parse(mark.received)>=before && Date.parse(mark.received)<=after);
+    assert.equal((await supervisor('audit')).find(e=>e.mark===id).occurred,mark.received);
+  }
+  const app=await (await fetch(base+'/app.js')).text();
+  assert.doesNotMatch(app,/name="reported"|datetime-local|data\.reported/);
+  assert.match(app,/id="officialClock"/);
+});

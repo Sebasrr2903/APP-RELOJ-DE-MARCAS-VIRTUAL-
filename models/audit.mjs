@@ -1,3 +1,4 @@
+import { readEquipment } from './equipment.mjs';
 import { db } from './connection.mjs';
 
 export const cutoff = () => new Date(Date.now()-90*86400000).toISOString();
@@ -5,17 +6,26 @@ const prune = () => db.run('DELETE FROM audit_log WHERE occurred < ?',cutoff());
 await prune();
 setInterval(()=>prune().catch(error=>console.error('Limpieza de auditoría',error.code)),3600000).unref();
 
-export async function record(info,actor,action,{mark=null,target=null}={},tx=db) {
+export async function record(info,actor,action,{mark=null,target=null,occurred=new Date().toISOString()}={},tx=db) {
   await tx.run(`INSERT INTO audit_log (occurred,actor,action,ip,source,device,browser,mark,target)
-    VALUES (?,?,?,?,?,?,?,?,?)`,new Date().toISOString(),actor,action,info.ip,info.source,
+    VALUES (?,?,?,?,?,?,?,?,?)`,occurred,actor,action,info.ip,info.source,
     info.device,info.browser,mark,target);
 }
 
 export function annotate(rows) {
-  const previous = new Map(), networks = new Map(), failures = new Map(), entries = new Map();
+  const computers = new Map(), previous = new Map(), networks = new Map(), failures = new Map(), entries = new Map();
   for (const row of rows) {
     row.alerts = [];
     const {ip,actor,action,occurred} = row;
+    if (action==='Entrada' || action==='Salida') {
+      row.equipment=readEquipment(row.target);
+      if (row.equipment) {
+        row.target=null;
+        const name=row.equipment.host.toUpperCase();
+        if (computers.has(actor) && computers.get(actor)!==name) row.alerts.push('Cambio de nombre de equipo');
+        computers.set(actor,name);
+      }
+    }
     const time = Date.parse(occurred);
     if (action === 'Acceso fallido') {
       for (const key of [ip && 'ip:'+ip,actor && 'user:'+actor.toLowerCase()].filter(Boolean)) {

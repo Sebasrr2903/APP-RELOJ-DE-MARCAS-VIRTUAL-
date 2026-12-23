@@ -1,0 +1,19 @@
+AMERICA SERVICE   |   Equipo Windows para marcación
+
+1. Abrí Equipo-America-Service.exe en la computadora donde vas a marcar.
+2. Revisá el nombre, el modelo y Windows. Si hay varias conexiones, elegí
+   la IPv4 privada correspondiente o dejá "Sin IPv4 privada".
+3. Iniciá sesión como empleado. En Mi jornada abrí "Adjuntar equipo Windows".
+4. Arrastrá la ficha al recuadro. También podés usar Copiar ficha y Ctrl+V.
+   El portapapeles puede guardar un historial. Preferí arrastrar si compartís la PC.
+5. Revisá lo que vas a compartir. Podés quitar la ficha antes de enviar.
+6. Completá y enviá tu entrada o salida. Repetí el proceso para otra marca.
+
+La ficha vence a los 10 minutos. Actualizá los datos si cambiás de red.
+Supervisión y Admin podrán consultar esos datos durante 90 días. No se
+recopilan contraseñas, números de serie ni el usuario de Windows.
+
+El programa es portátil. No instala servicios, no se inicia con Windows y
+no se conecta a internet. Cerralo al terminar. Usá únicamente el archivo
+entregado y revisado por tu equipo de TI. La compilación de prueba no tiene
+firma de editor. Respetá los controles de seguridad de tu organización.

@@ -49,3 +49,15 @@ Para habilitar nuevas cuentas de supervisión en PostgreSQL, ejecutá migracion-
 ## Eliminación de empleados
 
 En Personal y jornadas, Admin y los supervisores pueden eliminar cuentas individuales de empleados tras confirmar el nombre. Se borran las credenciales y se bloquea el acceso de todas sus sesiones desde la siguiente petición. La cuenta sale de los listados activos y conserva su nombre reservado para evitar la reasignación de datos. Las marcas, el historial de horarios y la auditoría se conservan según sus plazos de retención. Las cuentas de supervisión y las cuentas integradas Equipo, Ivania y Admin están protegidas.
+
+## Equipo Windows opcional
+
+El agente portátil se compila con agent-windows/compilar.ps1 y .NET Framework en Windows. Distribuí el ejecutable por un canal interno autorizado. No se instala ni necesita permisos de administrador. Consultá agent-windows/LEEME.txt.
+
+En Mi jornada, cada empleado puede adjuntar una ficha al marcar. La aplicación la conserva durante el plazo de auditoría de 90 días en audit_log.target para eventos de entrada y salida. En otras acciones se mantiene el uso previo de target. No requiere migración de datos. Las fichas vencen a los diez minutos y se aceptan hasta dos minutos de diferencia si el reloj local va adelantado.
+
+Supervisión y Admin pueden buscar por nombre de equipo y consultar los cambios de nombre en la auditoría. Estos datos declarados no certifican quién usó una computadora ni su identidad física. Un empleado puede compartir una ficha o modificarla. Las alertas no bloquean la marcación.
+
+## Recordatorios de marcación
+
+En Mi jornada se muestra la próxima entrada o salida y un aviso desde cinco minutos antes. Los avisos del sistema requieren permiso, navegador compatible, página abierta y sesión activa. El cálculo usa hora de Costa Rica y admite turnos nocturnos. Una marca recibida para el movimiento correspondiente evita el recordatorio de la aplicación. Para avisos independientes del navegador, descargar e importar Marcaciones.ics en un calendario compatible con alarmas. La copia abarca hasta 14 días y no se sincroniza. Si cambia el horario, reemplazar los eventos importados.

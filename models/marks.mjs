@@ -1,3 +1,4 @@
+import { equipmentTarget, readEquipment } from './equipment.mjs';
 import { canSupervise } from './users.mjs';
 import { record, cutoff } from './audit.mjs';
 import { db } from './connection.mjs';
@@ -5,19 +6,31 @@ import { fail } from './errors.mjs';
 
 const now = () => new Date().toISOString();
 
+// Mantener compatibilidad con las marcas anteriores y las bases ya instaladas.
+function readNotes(reason) {
+  if (reason?.startsWith('notes:v1:')) {
+    try {
+      const [incident, observation] = JSON.parse(reason.slice(9));
+      if (typeof incident === 'string' && typeof observation === 'string') return {reason:incident, observation};
+    } catch {} // Texto libre de una marca anterior.
+  }
+  return {reason, observation:''};
+}
+
 export async function listMarks(user) {
   const supervisor = canSupervise(user);
   const marks = supervisor
-    ? await db.all(`SELECT m.*, a.ip AS "markIp", a.source AS "ipSource"
+    ? await db.all(`SELECT m.*, a.ip AS "markIp", a.source AS "ipSource", a.target AS "equipmentData"
         FROM marks m LEFT JOIN audit_log a
           ON a.mark=m.id AND a.action=m.kind AND a.actor=m.owner AND a.occurred>=?
         ORDER BY m.received DESC`,cutoff())
     : await db.all('SELECT * FROM marks WHERE owner=? ORDER BY received DESC',user.name);
-  return Promise.all(marks.map(async mark => ({...mark,gpsVerified:false,
+  return Promise.all(marks.map(async ({equipmentData,...mark}) => ({...mark,...readNotes(mark.reason),gpsVerified:false,
+    ...(supervisor ? {equipment:readEquipment(equipmentData)} : {}),
     events:await db.all('SELECT actor,date,action,reason FROM events WHERE mark=? ORDER BY id',mark.id)})));
 }
 
-export async function createMark(user,data,info) {
+export async function createMark(user,data,info,receivedAt=now()) {
   if (!/^[a-f0-9-]{36}$/.test(data.id) || !['Entrada','Salida'].includes(data.kind)) {
     throw fail(400,'La marca es inválida.');
   }
@@ -29,19 +42,22 @@ export async function createMark(user,data,info) {
     && Number.isFinite(data.lon) && Math.abs(data.lon)<=180
     && Number.isFinite(data.accuracy) && data.accuracy>=0;
   if ((!photo || !validLocation) && !reason) throw fail(400,'Capturá la evidencia o explicá la excepción.');
-  if (!Number.isFinite(Date.parse(data.captured))) throw fail(400,'Hora de captura inválida.');
+  const observation = String(data.observation ?? '').trim().slice(0,350);
+  const notes = observation || reason.startsWith('notes:v1:')
+    ? 'notes:v1:' + JSON.stringify([reason, observation]) : reason;
+  const target = equipmentTarget(data.equipment);
   let inserted = false;
   await db.transaction(async tx => {
     const created = await tx.run(`INSERT INTO marks (id,owner,kind,captured,received,site,device,lat,lon,accuracy,photo,reason)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,data.id,user.name,data.kind,new Date(data.captured).toISOString(),
-        now(),String(data.site??'').slice(0,120), data.device === 'Celular' ? 'Celular' : 'Laptop',
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,data.id,user.name,data.kind,receivedAt,
+        receivedAt,String(data.site??'').slice(0,120), data.device === 'Celular' ? 'Celular' : 'Laptop',
         validLocation ? data.lat : null, validLocation ? data.lon : null,
-        validLocation ? data.accuracy : null,photo,reason);
+        validLocation ? data.accuracy : null,photo,notes);
     if (!created.changes && !await tx.get('SELECT 1 FROM marks WHERE id=? AND owner=?',data.id,user.name)) {
       throw fail(409,'La marca ya existe.');
     }
     inserted = Boolean(created.changes);
-    if (inserted) await record(info,user.name,data.kind,{mark:data.id},tx);
+    if (inserted) await record(info,user.name,data.kind,{mark:data.id,target,occurred:receivedAt},tx);
   });
   return inserted;
 }

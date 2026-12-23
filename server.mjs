@@ -4,6 +4,8 @@ import { handleApi } from './controllers/api.mjs';
 
 const views = new Map([
   ['/', ['index.html','text/html']],
+  ['/reminders.js', ['reminders.js','text/javascript']],
+  ['/notification-worker.js', ['notification-worker.js','text/javascript']],
   ['/audit.js', ['audit.js','text/javascript']],
   ['/schedules.js', ['schedules.js','text/javascript']],
   ['/app.js', ['app.js','text/javascript']],
