@@ -26,7 +26,10 @@ export function annotate(rows) {
       }
       continue;
     }
-    if (!ip) continue;
+    if (!ip) {
+      if (action==='Entrada' || action==='Salida') entries.delete(actor);
+      continue;
+    }
     if (previous.get(actor)===ip) row.usual = true;
     previous.set(actor,ip);
     if (!['Entrada','Salida'].includes(action)) continue;

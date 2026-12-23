@@ -12,12 +12,12 @@ if (!server.listening) await once(server,'listening');
 test.after(() => server.close());
 const base = 'http://127.0.0.1:'+server.address().port;
 
-function client() {
+function client(forwarded="192.0.2.200") {
   let cookie = '';
   return async (path,data,status=200) => {
     const response = await fetch(base+'/api/'+path,{
       method:data === undefined ? 'GET' : 'POST',
-      headers:{cookie,'x-forwarded-for':'192.0.2.200','content-type':'application/json'},
+      headers:{cookie,'x-forwarded-for':forwarded,'content-type':'application/json'},
       body:JSON.stringify(data)
     });
     const result = await response.json();
@@ -85,11 +85,11 @@ test('Intentos fallidos, datos mínimos y conservación',async () => {
 test('IP directa, proxy y alertas de jornada',async () => {
   const { requestInfo } = await import('../controllers/auditController.mjs');
   const req = {socket:{remoteAddress:'::ffff:127.0.0.1'},headers:{
-    'x-forwarded-for':'192.0.2.99, 203.0.113.1, 192.0.2.4',
-    'cf-connecting-ip':'203.0.113.1','user-agent':'Android Mobile Chrome/120'
+    'x-forwarded-for':'192.0.2.99, 8.8.8.8, 104.16.0.4',
+    'cf-connecting-ip':'8.8.8.8','user-agent':'Android Mobile Chrome/120'
   }};
   assert.equal(requestInfo(req,false).ip,'127.0.0.1');
-  assert.equal(requestInfo(req,true).ip,'203.0.113.1');
+  assert.equal(requestInfo(req,true).ip,'8.8.8.8');
   assert.equal(requestInfo(req,true).browser,'Chrome');
   req.headers['cf-connecting-ip']='192.0.2.99';
   assert.equal(requestInfo(req,true).ip,null);
@@ -323,4 +323,35 @@ test('Baja de empleados con revocación de sesiones y conservación del historia
   assert.deepEqual({...await db.get('SELECT salt,hash FROM staff WHERE name=?',worker.name)},{salt:'',hash:''});
   await supervisor('team',{...worker,name:'Baja por Admin'},201);
   await admin('team/delete',{name:'Baja por Admin'});
+});
+
+test('Render interpreta IPv4 e IPv6 sin exigir la segunda cabecera',async()=>{
+  const {requestInfo}=await import('../controllers/auditController.mjs');
+  const address=value=>requestInfo({socket:{remoteAddress:'10.0.0.5'},headers:{'x-forwarded-for':value}},true).ip;
+  assert.equal(address('8.8.8.8'),'8.8.8.8');
+  assert.equal(address('1.1.1.1, 8.8.4.4:443'),'8.8.4.4');
+  assert.equal(address('::ffff:8.8.8.8'),'8.8.8.8');
+  assert.equal(address('1.1.1.1, 8.8.8.8, 172.64.0.4'),'8.8.8.8');
+  assert.equal(address('[2001:4860:4860::8888]:443, 2606:4700::1'),'2001:4860:4860::8888');
+  for(const bad of [undefined,'','1.1.1.1, invalid','8.8.8.8,','10.0.0.1','172.64.0.4',
+    '::ffff:127.0.0.1','fe80::1%eth0','::1','fd00::1','8.8.8.8:99999']) assert.equal(address(bad),null);
+});
+
+test('Render guarda la IP de cada marca y conserva la primera en reintentos',async t=>{
+  const before=process.env.RENDER;
+  process.env.RENDER='true';
+  t.after(()=>{process.env.RENDER=before;});
+  const admin=client('8.8.4.4'), wifi=client('8.8.8.8, 104.16.1.4'), mobile=client('2001:4860:4860::8888');
+  await admin('login',{name:'Ivania',password:'supervisor-test'});
+  for(const c of [wifi,mobile]) await c('login',{name:'Equipo',password:'personal-test'});
+  const entry={id:randomUUID(),kind:'Entrada',captured:new Date().toISOString(),reason:'Prueba',ip:'1.1.1.1'};
+  const exit={...entry,id:randomUUID(),kind:'Salida'};
+  await wifi('marks',entry,201);
+  await mobile('marks',entry,200);
+  await mobile('marks',exit,201);
+  const marks=await admin('marks');
+  assert.equal(marks.find(m=>m.id===entry.id).markIp,'8.8.8.8');
+  assert.equal(marks.find(m=>m.id===exit.id).markIp,'2001:4860:4860::8888');
+  assert.ok((await admin('audit')).find(e=>e.mark===exit.id).alerts.includes('Cambio de IP en jornada'));
+  assert.ok((await wifi('marks')).every(m=>!('markIp' in m)));
 });
