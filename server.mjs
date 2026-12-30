@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { handleApi } from './controllers/api.mjs';
 
 const views = new Map([
+  ['/inbox.js', ['inbox.js','text/javascript']],
   ['/', ['index.html','text/html']],
   ['/reminders.js', ['reminders.js','text/javascript']],
   ['/notification-worker.js', ['notification-worker.js','text/javascript']],

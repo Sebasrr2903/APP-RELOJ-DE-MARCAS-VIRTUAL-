@@ -212,3 +212,10 @@ input,select,textarea{accent-color:var(--ink);min-width:0}
 .mark-dates{align-items:flex-end}
 .toolbar + .mark-dates{margin-top:12px}
 .mark-dates input[type=date]{min-width:0;width:100%}
+
+.inbox-tools{margin-bottom:14px}
+.inbox-list{margin-bottom:20px}
+.thread-note{padding:12px 16px;border-left:4px solid #db920e;background:#fff7e5;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5}
+.thread-note.reply{border-color:#125593;background:#edf6ff}
+.thread-note+button{margin-bottom:12px}
+#threadFilter{max-width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}

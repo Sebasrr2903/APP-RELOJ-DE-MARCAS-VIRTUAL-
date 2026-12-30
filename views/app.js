@@ -40,7 +40,7 @@ async function execute(work) { try { await work(); } catch (error) {
 } }
 function setHTML(id, html) { $(id).innerHTML = html; }
 function empty(message='No hay registros para mostrar.') { return `<div class="empty">${esc(message)}</div>`; }
-function statusPill(status) { const type = status === 'Pendiente de revisión' || status === 'Requiere aclaración' ? 'pending' : status === 'Rechazada' ? 'red' : ''; return `<span class="pill ${type}">${esc(status)}</span>`; }
+function statusPill(status) { const type = status==='Respondida'?'blue':status==='Pendiente de respuesta'|| status === 'Pendiente de revisión' || status === 'Requiere aclaración' ? 'pending' : status === 'Rechazada' ? 'red' : ''; return `<span class="pill ${type}">${esc(status)}</span>`; }
 
 const canSupervise = account => ['supervision','admin'].includes(account?.role);
 
@@ -67,6 +67,7 @@ async function refresh() {
   marks=result[0]; schedules=result[1]; team=result[2]; recurring=result[3]; accounts=result[4];
   if (supervision) renderSupervisor();
   else renderPersonal();
+  drawInbox();
 }
 function renderSupervisor() {
   ['auditView','dashboardView','teamView','scheduleView','clarificationsView'].forEach(id => $(id).hidden = id !== view+'View');
@@ -78,7 +79,7 @@ function renderSupervisor() {
   if (view === 'team') renderTeam();
   if (view === 'schedule') renderSchedule();
   if (view === 'clarifications') renderClarifications();
-  $('clarCount').textContent = marks.filter(mark => mark.status === 'Requiere aclaración').length;
+  $('clarCount').textContent = marks.filter(needsAction).length;
 }
 function pageHead(title,subtitle,action='') { return `<div class="page-head"><div><h1>${title}</h1><p>${subtitle}</p></div>${action}</div>`; }
 function stats() {
@@ -184,7 +185,18 @@ function renderTeam() {
 }
 
 
-function renderClarifications(){const list=marks.filter(mark=>mark.status==='Requiere aclaración');setHTML('clarificationsView',pageHead('Aclaraciones','Solicitudes pendientes y respuestas del personal.')+`<section class="panel"><div class="panel-head"><h2>Solicitudes abiertas <span class="pill pending">${list.length}</span></h2></div><div>${list.length?renderMarkList(list):empty('No hay aclaraciones pendientes.')}</div></section>`);bindMarkActions();}
+function renderClarifications(){
+  const list=marks.filter(hasThread).sort((a,b)=>Number(answered(b))-Number(answered(a))||Number(waiting(b))-Number(waiting(a)));
+  setHTML('clarificationsView',pageHead('Aclaraciones','Las respuestas pendientes de revisión aparecen primero.')+
+    '<section class="panel"><div class="panel-head"><h2>Solicitudes</h2><select id="threadFilter" aria-label="Estado de solicitud"><option>Abiertas</option><option>Respondida</option><option>Pendiente de respuesta</option><option>Aprobada</option><option>Rechazada</option><option>Todas</option></select></div><div id="threads"></div></section>');
+  const filter=$('threadFilter');
+  filter.onchange=()=>{
+    const filtered=list.filter(m=>filter.value==='Todas'||(filter.value==='Abiertas'?waiting(m)||answered(m):threadStatus(m)===filter.value));
+    setHTML('threads',filtered.length?renderMarkList(filtered):empty('Sin solicitudes en este estado.'));
+    bindMarkActions();
+  };
+  filter.onchange();
+}
 function renderMarkList(list){return list.length?list.map(renderMark).join(''):empty('No hay marcas para mostrar.');}
 function equipmentDetails(card) {
   if (!card || !canSupervise(user)) return '';
@@ -253,7 +265,7 @@ function markNetwork(mark) {
   return '<p style="overflow-wrap:anywhere"><strong>IP de la marcación:</strong> ' + address + '</p>';
 }
 
-function renderMark(mark){const gps=mark.lat!==null&&mark.lon!==null;return `<article class="mark" data-mark="${esc(mark.id)}"><div class="mark-top"><div><h3>${esc(mark.owner)} · ${esc(mark.kind)}</h3><p>Hora oficial · ${esc(officialClock.format(new Date(mark.received)))} · Costa Rica · ${esc(mark.device)}</p></div>${statusPill(mark.status)}</div>${dateLabel(mark.captured)!==dateLabel(mark.received)?'<p>Hora informada anteriormente: '+esc(dateLabel(mark.captured))+'</p>':''}${markNetwork(mark)}${equipmentDetails(mark.equipment)}${mark.site?`<p><strong>Lugar:</strong> ${esc(mark.site)}</p>`:''}${mark.reason?`<p><strong>Motivo de incidencia:</strong> ${esc(mark.reason)}</p>`:''}${mark.observation?`<p><strong>Observación:</strong> ${esc(mark.observation)}</p>`:""}<p>${gps?`Coordenadas: ${esc(mark.lat)}, ${esc(mark.lon)} · Precisión aproximada: ${Math.round(mark.accuracy)} m <button class="secondary copy-coords" data-coords="${esc(mark.lat+', '+mark.lon)}">Copiar coordenadas</button>`:'Ubicación no disponible'}</p><p class="pill pending">Sin GPS verificable</p>${mark.photo?`<img src="${mark.photo}" alt="Selfie de la marca" style="max-width:180px;display:block;margin-top:12px;border-radius:9px">`:''}<p class="muted">El mapa externo puede estar bloqueado; las coordenadas y el historial se conservan sin depender del mapa.</p>${mark.events.map(event=>`<p class="muted">${esc(event.actor)} · ${esc(event.action)} · ${esc(dateLabel(event.date))}${event.reason?' · '+esc(event.reason):''}</p>`).join('')}${canSupervise(user)&&mark.status==='Pendiente de revisión'?`<div class="mark-actions"><button data-action="Aprobar">Aprobar marca</button><button class="secondary" data-action="Aclarar">Pedir aclaración</button><button class="secondary" data-action="Rechazar">Rechazar</button></div>`:user.role==='personal'&&mark.status==='Requiere aclaración'?`<div class="mark-actions"><button data-action="Responder">Responder aclaración</button></div>`:''}</article>`;}
+function renderMark(mark){const gps=mark.lat!==null&&mark.lon!==null;return `<article class="mark" data-mark="${esc(mark.id)}"><div class="mark-top"><div><h3>${esc(mark.owner)} · ${esc(mark.kind)}</h3><p>Hora oficial · ${esc(officialClock.format(new Date(mark.received)))} · Costa Rica · ${esc(mark.device)}</p></div>${statusPill(threadStatus(mark))}</div>${dateLabel(mark.captured)!==dateLabel(mark.received)?'<p>Hora informada anteriormente: '+esc(dateLabel(mark.captured))+'</p>':''}${markNetwork(mark)}${equipmentDetails(mark.equipment)}${mark.site?`<p><strong>Lugar:</strong> ${esc(mark.site)}</p>`:''}${mark.reason?`<p><strong>Motivo de incidencia:</strong> ${esc(mark.reason)}</p>`:''}${mark.observation?`<p><strong>Observación:</strong> ${esc(mark.observation)}</p>`:""}<p>${gps?`Coordenadas: ${esc(mark.lat)}, ${esc(mark.lon)} · Precisión aproximada: ${Math.round(mark.accuracy)} m <button class="secondary copy-coords" data-coords="${esc(mark.lat+', '+mark.lon)}">Copiar coordenadas</button>`:'Ubicación no disponible'}</p><p class="pill pending">Sin GPS verificable</p>${mark.photo?`<img src="${mark.photo}" alt="Selfie de la marca" style="max-width:180px;display:block;margin-top:12px;border-radius:9px">`:''}<p class="muted">El mapa externo puede estar bloqueado; las coordenadas y el historial se conservan sin depender del mapa.</p>${threadHistory(mark)}${canSupervise(user)&&mark.status==='Pendiente de revisión'?`<div class="mark-actions"><button data-action="Aprobar">Aprobar marca</button><button class="secondary" data-action="Aclarar">Pedir aclaración</button><button class="secondary" data-action="Rechazar">Rechazar</button></div>`:user.role==='personal'&&mark.status==='Requiere aclaración'?`<div class="mark-actions"><button data-action="Responder">Responder aclaración</button></div>`:''}</article>`;}
 function bindMarkActions() {
   document.querySelectorAll('.copy-coords').forEach(button=>{
     button.onclick=()=>navigator.clipboard?.writeText(button.dataset.coords).then(()=>notice('Coordenadas copiadas.'));
@@ -264,12 +276,13 @@ function bindMarkActions() {
       const mark=marks.find(item=>item.id===id);
       if (!mark) return;
       const action=button.dataset.action;
+      if(action==='Aclarar'||action==='Responder') return reviewDialog(mark,action);
       let reason='';
       if (action==='Aprobar') {
         const details=mark.kind+' de '+mark.owner+' ('+dateLabel(mark.received)+')';
         if (!confirm('¿Aprobar la marca sin GPS verificable?\n'+details+'\nLa decisión quedará registrada a tu nombre.')) return;
       } else {
-        reason=prompt(action==='Aclarar'?'¿Qué aclaración necesitás?':action==='Rechazar'?'Indicá el motivo del rechazo':'Escribí tu respuesta');
+        reason=prompt('Indicá el motivo del rechazo');
         if (!reason?.trim()) return;
       }
       execute(async()=>{

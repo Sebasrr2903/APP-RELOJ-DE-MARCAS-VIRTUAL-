@@ -27,7 +27,7 @@ export async function listMarks(user) {
     : await db.all('SELECT * FROM marks WHERE owner=? ORDER BY received DESC',user.name);
   return Promise.all(marks.map(async ({equipmentData,...mark}) => ({...mark,...readNotes(mark.reason),gpsVerified:false,
     ...(supervisor ? {equipment:readEquipment(equipmentData)} : {}),
-    events:await db.all('SELECT actor,date,action,reason FROM events WHERE mark=? ORDER BY id',mark.id)})));
+    events:await db.all("SELECT id,actor,date,action,CASE WHEN action='Adjunto' THEN NULL ELSE reason END AS reason FROM events WHERE mark=? ORDER BY id",mark.id)})));
 }
 
 export async function createMark(user,data,info,receivedAt=now()) {
@@ -74,11 +74,40 @@ export async function reviewMark(user,data,info) {
   const expected = supervisor ? 'Pendiente de revisión' : 'Requiere aclaración';
   if (!supervisor && data.action !== 'Responder') throw fail(403,'Solo supervisión o administración puede revisar marcas.');
   if (!allowed.includes(data.action) || (data.action !== 'Aprobar' && !reason)) throw fail(400,'Indicá el motivo.');
+  if (data.file != null) {
+    if (data.action !== 'Responder') throw fail(400,'Solo las respuestas admiten adjuntos.');
+    validateFile(data.file);
+  }
   if (mark.status !== expected) throw fail(409,'La marca cambió de estado. Actualizá la lista.');
   await db.transaction(async tx => {
     const changed = await tx.run('UPDATE marks SET status=? WHERE id=? AND status=?',states[data.action],mark.id,expected);
     if (!changed.changes) throw fail(409,'La marca cambió de estado. Actualizá la lista.');
     await tx.run('INSERT INTO events (mark,actor,date,action,reason) VALUES (?,?,?,?,?)',mark.id,user.name,now(),data.action,reason);
+    if (data.file) await tx.run('INSERT INTO events (mark,actor,date,action,reason) VALUES (?,?,?,?,?)',
+      mark.id,user.name,now(),'Adjunto',data.file);
     await record(info,user.name,data.action,{mark:mark.id,target:mark.owner},tx);
   });
+}
+
+function validateFile(file) {
+  const prefix = typeof file==='string' && /^data:(image\/jpeg|image\/png|application\/pdf);base64,/.exec(file);
+  if (prefix) {
+    const payload = file.slice(prefix[0].length);
+    const bytes = Buffer.from(payload,'base64');
+    const magic = {'image/jpeg':'ffd8ff','image/png':'89504e470d0a1a0a','application/pdf':'255044462d'};
+    if (bytes.length<=1048576 && bytes.toString('base64')===payload &&
+        bytes.subarray(0,8).toString('hex').startsWith(magic[prefix[1]])) return;
+  }
+  throw fail(400,'Adjuntá un JPG, PNG o PDF válido de hasta 1 MB.');
+}
+
+export async function attachment(user,id) {
+  const row=await db.get("SELECT e.reason,m.owner FROM events e JOIN marks m ON m.id=e.mark WHERE e.id=? AND e.action='Adjunto'",id);
+  if (!row || (!canSupervise(user) && row.owner!==user.name)) throw fail(404,'Adjunto no encontrado.');
+  return {file:row.reason};
+}
+
+export async function inboxVersion(user) {
+  const sql='SELECT MAX(e.id) AS version FROM events e JOIN marks m ON m.id=e.mark';
+  return canSupervise(user) ? db.get(sql) : db.get(sql+' WHERE m.owner=?',user.name);
 }

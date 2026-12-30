@@ -5,7 +5,7 @@ self.addEventListener('notificationclick',event=>{
     const page=pages.find(client=>new URL(client.url).pathname==='/');
     if (page) {
       await page.focus();
-      page.postMessage('open-mark-form');
+      page.postMessage(event.notification.tag.startsWith('inbox-')?'open-inbox':'open-mark-form');
     } else await self.clients.openWindow('/');
   })());
 });

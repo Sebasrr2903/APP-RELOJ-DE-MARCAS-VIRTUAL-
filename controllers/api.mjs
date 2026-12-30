@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { fail } from '../models/errors.mjs';
 import { canSupervise, authenticate, listTeam, listAccounts, createUser, removeEmployee, sessionActive } from '../models/users.mjs';
 import { listSchedules, listRecurring, saveSchedule, saveRecurring, removeSchedule } from '../models/schedules.mjs';
-import { listMarks, createMark, reviewMark } from '../models/marks.mjs';
+import { attachment, inboxVersion, listMarks, createMark, reviewMark } from '../models/marks.mjs';
 
 import { requestInfo, auditHistory } from './auditController.mjs';
 import { record } from '../models/audit.mjs';
@@ -15,7 +15,7 @@ async function body(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 1_500_000) throw fail(413,'La foto supera el tamaño permitido.');
+    if (size > 1_500_000) throw fail(413,'El archivo supera el tamaño permitido.');
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString()); }
@@ -67,6 +67,8 @@ export async function handleApi(req,res,path,json) {
   const supervisor = canSupervise(user);
 
   const route = req.method + ' ' + path;
+  if (route==='GET /api/inbox') return json(200,await inboxVersion(user));
+  if (req.method==='GET' && /^\/api\/attachment\/\d+$/.test(path)) return json(200,await attachment(user,path.split('/').pop()));
   if (route === 'GET /api/reminders') {
     if (user.role!=='personal') throw fail(403,'Solo para empleados.');
     return json(200,await employeeReminders(user));

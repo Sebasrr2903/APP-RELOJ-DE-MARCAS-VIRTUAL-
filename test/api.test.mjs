@@ -472,3 +472,27 @@ test('La hora oficial se asigna en el servidor, incluso ante una excepción o un
   assert.doesNotMatch(app,/name="reported"|datetime-local|data\.reported/);
   assert.match(app,/id="officialClock"/);
 });
+
+test('Bandeja y evidencia privada de aclaraciones',async()=>{
+  const boss=client(), employee=client(), other=client();
+  await boss('login',{name:'Ivania',password:'supervisor-test'});
+  await employee('login',{name:'Equipo',password:'personal-test'});
+  await boss('team',{name:'OtroTurno',password:'prueba-12345'},201);
+  await other('login',{name:'OtroTurno',password:'prueba-12345'});
+  const id=randomUUID();
+  await employee('marks',{id,kind:'Entrada',reason:'Sin señal'},201);
+  await boss('review',{id,action:'Aclarar',reason:'Detalle'});
+  const reply={id,action:'Responder',reason:'Mi respuesta'};
+  await employee('review',{...reply,file:'data:image/png;base64,AAAA'},400);
+  const file='data:application/pdf;base64,'+Buffer.from('%PDF-1.4 test').toString('base64');
+  await employee('review',{...reply,file});
+  const mark=(await boss('marks')).find(m=>m.id===id);
+  const event=mark.events.at(-1);
+  assert.equal(event.action,'Adjunto');
+  assert.equal(event.reason,null);
+  assert.equal((await employee('inbox')).version,event.id);
+  assert.equal((await other('inbox')).version,null);
+  await other('attachment/'+event.id,undefined,404);
+  for(const account of [employee,boss]) assert.equal((await account('attachment/'+event.id)).file,file);
+  await boss('review',{id,action:'Aprobar'});
+});
