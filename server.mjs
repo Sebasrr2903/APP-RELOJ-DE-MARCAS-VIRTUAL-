@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { handleApi } from './controllers/api.mjs';
 
 const views = new Map([
+  ['/map.js', ['map.js','text/javascript']],
   ['/inbox.js', ['inbox.js','text/javascript']],
   ['/', ['index.html','text/html']],
   ['/reminders.js', ['reminders.js','text/javascript']],
@@ -28,7 +29,7 @@ export const server = http.createServer(async (req,res) => {
       const content = readFileSync(new URL('./views/'+file,import.meta.url));
       res.writeHead(200, {
         'Content-Type':type+'; charset=utf-8',
-        'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+        'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'",
         'Permissions-Policy':'camera=(self), geolocation=(self), microphone=()'
       });
       return res.end(content);
